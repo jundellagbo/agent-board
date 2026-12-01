@@ -21,7 +21,7 @@ pub struct WebhookResult {
 /// Posts a Google Chat / Workspace incoming-webhook message. One failing target
 /// must not silence the others, so every result comes back and the caller
 /// decides what to show.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn post_webhooks(targets: Vec<WebhookTarget>, text: String) -> Vec<WebhookResult> {
     targets
         .into_iter()

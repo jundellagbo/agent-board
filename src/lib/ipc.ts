@@ -281,6 +281,16 @@ export const notify = {
     call<WebhookResult[]>("post_webhooks", { targets, text }),
 };
 
+export interface ModelOption {
+  id: string;
+  label: string;
+}
+
+export const models = {
+  list: (projectId?: string | null) =>
+    call<ModelOption[]>("list_models", { projectId: projectId ?? null }),
+};
+
 export const browser = {
   /** Points a run's Chrome DevTools MCP at the app's one approved Chrome
    *  connection; null leaves the agent connecting on its own. */

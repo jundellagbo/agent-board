@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 
 import { Combobox } from "./Combobox";
 import { Button, Field, Input } from "./ui";
-import { modelsFor } from "@/lib/models";
+import { modelsFor, useClaudeModels } from "@/lib/models";
 import { agents as agentApi } from "@/lib/ipc";
 import type { Agent, AgentPatch } from "@/lib/types";
 
 const BLANK: AgentPatch = { name: "", command: "", model: "" };
 
 export function AgentSettings() {
+  const claudeModels = useClaudeModels();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [editing, setEditing] = useState<{ id: string | null; patch: AgentPatch } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -142,7 +143,7 @@ export function AgentSettings() {
               onChange={(model) => setEditing({ ...editing, patch: { ...editing.patch, model } })}
               options={[
                 { value: "", label: "The CLI's own default" },
-                ...modelsFor(editing.patch.command ?? "").map((model) => ({
+                ...modelsFor(editing.patch.command ?? "", claudeModels).map((model) => ({
                   value: model.id,
                   label: model.id,
                   hint: model.label,

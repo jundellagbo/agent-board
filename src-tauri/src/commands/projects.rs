@@ -9,7 +9,7 @@ use crate::db::{new_id, now, Db};
 use crate::error::{Error, Result};
 use crate::models::Project;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_projects(db: State<Db>, org_id: Option<String>) -> Result<Vec<Project>> {
     db.with(|conn| {
         let mut sql = format!("SELECT {} FROM projects", Project::COLUMNS);
@@ -27,7 +27,7 @@ pub fn list_projects(db: State<Db>, org_id: Option<String>) -> Result<Vec<Projec
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_project(
     db: State<Db>,
     org_id: String,
@@ -77,7 +77,7 @@ pub fn create_project(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_project(
     db: State<Db>,
     id: String,
@@ -109,7 +109,7 @@ pub fn update_project(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_project(app: AppHandle, db: State<Db>, id: String) -> Result<()> {
     // The cards go with the project, and a card's scratch files are the one part
     // of it that lives outside the database — deleting the row alone strands

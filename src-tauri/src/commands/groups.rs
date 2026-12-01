@@ -128,7 +128,7 @@ pub fn seed_defaults(conn: &Connection, project_id: &str) -> Result<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_groups(db: State<Db>, project_id: String) -> Result<Vec<BoardGroup>> {
     db.with(|conn| {
         let sql = format!(
@@ -163,7 +163,7 @@ pub struct GroupPatch {
     pub color: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_group(db: State<Db>, project_id: String, patch: GroupPatch) -> Result<BoardGroup> {
     let name = non_empty(patch.name.clone().unwrap_or_default(), "group name")?;
     let board_type = patch.board_type.clone().unwrap_or_else(|| "custom".into());
@@ -186,7 +186,7 @@ pub fn create_group(db: State<Db>, project_id: String, patch: GroupPatch) -> Res
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_group(db: State<Db>, id: String, patch: GroupPatch) -> Result<BoardGroup> {
     db.with(|conn| {
         get(conn, &id)?;
@@ -196,7 +196,7 @@ pub fn update_group(db: State<Db>, id: String, patch: GroupPatch) -> Result<Boar
 }
 
 /// Refuses to strand cards: the group must be empty, or its tasks move first.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_group(db: State<Db>, id: String, move_tasks_to: Option<String>) -> Result<()> {
     db.tx(|tx| {
         let tasks: i64 = tx.query_row(
@@ -222,7 +222,7 @@ pub fn delete_group(db: State<Db>, id: String, move_tasks_to: Option<String>) ->
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reorder_groups(db: State<Db>, ids: Vec<String>) -> Result<()> {
     db.tx(|tx| {
         let ts = now();

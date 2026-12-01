@@ -101,7 +101,7 @@ pub fn ensure(app: &AppHandle, db: &Db, task_id: &str) -> Result<Option<Task>> {
 
 /// The branches a card can be pointed at. Empty when the project is not a repo,
 /// which is also how the composer knows not to offer the choice.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_branches(db: State<Db>, project_id: String) -> Result<Vec<String>> {
     let project = db.with(|conn| projects::get(conn, &project_id))?;
     let repo = Path::new(&project.path);
@@ -111,12 +111,12 @@ pub fn list_branches(db: State<Db>, project_id: String) -> Result<Vec<String>> {
     git::branches(repo)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ensure_worktree(app: AppHandle, db: State<Db>, task_id: String) -> Result<Option<Task>> {
     ensure(&app, &db, &task_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_worktree(db: State<Db>, task_id: String) -> Result<Task> {
     let (task, project) = db.with(|conn| {
         let task = tasks::get(conn, &task_id)?;
@@ -141,7 +141,7 @@ pub fn remove_worktree(db: State<Db>, task_id: String) -> Result<Task> {
 
 /// Every checkout of the project's repository, the project's own first. Empty
 /// when the project is not a repo.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_worktrees(db: State<Db>, project_id: String) -> Result<Vec<git::Worktree>> {
     let project = db.with(|conn| projects::get(conn, &project_id))?;
     let repo = Path::new(&project.path);
@@ -153,7 +153,7 @@ pub fn list_worktrees(db: State<Db>, project_id: String) -> Result<Vec<git::Work
 
 /// Removes a checkout by path — including ones no card made — and lets any card
 /// that was running in it fall back to the project directory.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_project_worktree(db: State<Db>, project_id: String, path: String) -> Result<()> {
     let project = db.with(|conn| projects::get(conn, &project_id))?;
     let repo = Path::new(&project.path);

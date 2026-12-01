@@ -31,7 +31,7 @@ pub struct SearchHit {
 /// Indexing walks the disk, so it runs off the UI thread and reports back with
 /// an event. The row's `index_status` is the single source of truth for the
 /// button's label, which is why it is written before the work starts.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn index_project(app: AppHandle, db: State<Db>, project_id: String) -> Result<()> {
     let project = db.with(|conn| projects::get(conn, &project_id))?;
     set_status(&db, &project.id, "indexing")?;
@@ -61,7 +61,7 @@ pub fn index_project(app: AppHandle, db: State<Db>, project_id: String) -> Resul
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn unindex_project(db: State<Db>, project_id: String) -> Result<()> {
     db.with(|conn| {
         conn.execute("DELETE FROM project_files WHERE project_id = ?1", params![project_id])?;
@@ -74,7 +74,7 @@ pub fn unindex_project(db: State<Db>, project_id: String) -> Result<()> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn indexed_files(db: State<Db>, project_id: String) -> Result<i64> {
     db.with(|conn| {
         Ok(conn.query_row(
@@ -85,7 +85,7 @@ pub fn indexed_files(db: State<Db>, project_id: String) -> Result<i64> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn search_project(
     db: State<Db>,
     project_id: String,

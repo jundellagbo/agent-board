@@ -70,14 +70,49 @@ export function resolveCommand(
  * `--mcp-config` takes any number of values and would swallow a prompt after it.
  */
 export function withMcpConfig(command: string, config: string | null): string {
+  if (!config || !runsClaude(command)) return command;
+  return `${command} --mcp-config ${quote(config)}`;
+}
+
+function runsClaude(command: string): boolean {
   const program =
     command
       .trim()
       .split(/\s+/)[0]
       ?.replace(/^['"]|['"]$/g, "") ?? "";
   const name = program.split(/[\\/]/).pop()?.toLowerCase() ?? "";
-  if (!config || !/^claude(\.exe|\.cmd)?$/.test(name)) return command;
-  return `${command} --mcp-config ${quote(config)}`;
+  return /^claude(\.exe|\.cmd)?$/.test(name);
+}
+
+const SESSION_FLAG = /\s--(?:session-id|resume|continue|fork-session)\b/;
+const SESSION_ID = /\s--session-id[ =]'?([0-9a-f-]{36})'?/i;
+
+/**
+ * Names the conversation a `claude` run starts, so the card can reopen exactly
+ * that one later. Cards without their own worktree share the project
+ * directory, where `--continue` would pick whichever conversation ran last.
+ * A command that already chooses its session is left as written.
+ */
+export function withSessionId(command: string, id: string): string {
+  if (!runsClaude(command) || SESSION_FLAG.test(command)) return command;
+  return `${command} --session-id ${id}`;
+}
+
+/**
+ * How to reopen a card's last Claude conversation, from the runs it recorded
+ * (newest first): that run's session by id, in the directory it ran in. With no
+ * id on record, Claude's own picker, rather than guessing at the latest one.
+ */
+export function resumeTarget(
+  runs: TaskRun[],
+  fallbackCwd: string,
+): { command: string; cwd: string } {
+  for (const run of runs) {
+    const id = SESSION_ID.exec(run.command)?.[1];
+    if (id) return { command: `claude --resume ${id}`, cwd: run.cwd };
+  }
+  const last = runs.find((run) => runsClaude(run.command));
+  return { command: "claude --resume", cwd: last?.cwd ?? fallbackCwd };
 }
 
 /** Most specific wins, the same order as the agent: card, column, agent. */

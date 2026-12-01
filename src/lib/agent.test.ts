@@ -8,8 +8,10 @@ import {
   pickModel,
   priorWork,
   resolveCommand,
+  resumeTarget,
   taskPrompt,
   withMcpConfig,
+  withSessionId,
 } from "./agent.ts";
 import type { Agent, BoardGroup, Project, Task, TaskRun } from "./types";
 
@@ -269,4 +271,33 @@ test("a per-run MCP config is added to claude only, after everything else", () =
     "other agents are left alone",
   );
   assert.equal(withMcpConfig("claude 'fix it'", null), "claude 'fix it'");
+});
+
+const ID = "0f8e2c1a-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
+
+test("a claude run names its own session, and only a claude run", () => {
+  assert.equal(withSessionId("claude 'fix it'", ID), `claude 'fix it' --session-id ${ID}`);
+  assert.equal(withSessionId("codex 'fix it'", ID), "codex 'fix it'");
+  assert.equal(
+    withSessionId("claude --resume abc", ID),
+    "claude --resume abc",
+    "a command that already picks its session is left alone",
+  );
+});
+
+const pastRun = (command: string, cwd: string): TaskRun =>
+  ({ id: "r", taskId: "t", command, cwd, status: "exited" }) as TaskRun;
+
+test("resume reopens the card's own conversation, never the directory's latest", () => {
+  const tagged = withMcpConfig(withSessionId("claude 'fix it'", ID), "{}");
+  assert.deepEqual(resumeTarget([pastRun("$SHELL", "/p"), pastRun(tagged, "/wt/card")], "/p"), {
+    command: `claude --resume ${ID}`,
+    cwd: "/wt/card",
+  });
+  assert.deepEqual(
+    resumeTarget([pastRun("claude 'old run'", "/wt/old")], "/p"),
+    { command: "claude --resume", cwd: "/wt/old" },
+    "a run from before ids were recorded opens the picker, not --continue",
+  );
+  assert.deepEqual(resumeTarget([], "/p"), { command: "claude --resume", cwd: "/p" });
 });

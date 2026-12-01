@@ -32,11 +32,22 @@ import { withFollowUp } from "@/lib/followup";
 import { nextClaim } from "@/lib/claim";
 import { announceApproval, announceCompletion } from "@/lib/notify";
 import { REMOTE_COMMAND } from "@/lib/remote";
-import { start } from "@/lib/runner";
+import { sweepOrphans } from "@/lib/orphans";
+import { isStarting, start } from "@/lib/runner";
 import { editors as editorApi, projects as projectApi, runs as runApi } from "@/lib/ipc";
 import { useStore } from "@/lib/store";
 import * as terminals from "@/lib/terminals";
 import type { BoardGroup, Editor, Project, Task, TmpFile } from "@/lib/types";
+
+const CLAIM_TIMEOUT = 60_000;
+const ORPHAN_GRACE = 10_000;
+const ORPHAN_CHECK = 2_000;
+
+// An exited session is kept for its scrollback, but nothing is running in it.
+function hasLiveSession(taskId: string): boolean {
+  const session = terminals.find(taskId);
+  return session !== undefined && session.exitCode === null;
+}
 
 export function Board({
   project,
@@ -129,6 +140,12 @@ export function Board({
     if (!claim) return;
 
     claiming.current = true;
+    // A start that never settles (a hung spawn or git) must not stop every
+    // other card from being claimed; the card itself is no longer idle by then.
+    const release = window.setTimeout(() => {
+      claiming.current = false;
+      void refresh();
+    }, CLAIM_TIMEOUT);
     void start(
       claim.task,
       claim.group,
@@ -144,10 +161,38 @@ export function Board({
     )
       .catch(() => undefined)
       .finally(() => {
+        window.clearTimeout(release);
         claiming.current = false;
         void refresh();
       });
   }, [autoRun, columns, groups, project, agents, notifications, refresh]);
+
+  // A card marked active with no agent behind it in this window (its terminal
+  // was closed, its spawn died, a start failed half way) would hold its lane on
+  // Working forever and stall auto-run behind it. Such cards are dropped back to
+  // idle once they have looked orphaned for a full grace period.
+  const orphans = useRef(new Map<string, number>());
+  useEffect(() => {
+    const sweep = () => {
+      const expired = sweepOrphans(
+        columns.flatMap((column) => column.tasks),
+        hasLiveSession,
+        isStarting,
+        orphans.current,
+        Date.now(),
+        ORPHAN_GRACE,
+      );
+      for (const taskId of expired) {
+        void runApi
+          .cancel(taskId)
+          .catch(() => undefined)
+          .finally(() => void refresh());
+      }
+    };
+    sweep();
+    const timer = window.setInterval(sweep, ORPHAN_CHECK);
+    return () => window.clearInterval(timer);
+  }, [columns, refresh]);
 
   /**
    * What you can do to a card without going and finding its terminal.

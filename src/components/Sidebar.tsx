@@ -1,7 +1,7 @@
 "use client";
 
 import { GitBranchIcon, PaperclipIcon, PencilIcon, PlusIcon, TrashIcon, XIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Combobox } from "./Combobox";
 import { OrgDialog } from "./OrgDialog";
@@ -37,13 +37,21 @@ export function Sidebar() {
     null,
   );
 
+  const loadingCheckouts = useRef(false);
   const loadCheckouts = useCallback(async () => {
-    const entries = await Promise.all(
-      projects.map(
-        async (item) => [item.id, await worktreeApi.list(item.id).catch(() => [])] as const,
-      ),
-    );
-    setCheckouts(Object.fromEntries(entries));
+    // A slow git on one repo must not stack a new sweep every tick.
+    if (loadingCheckouts.current || document.hidden) return;
+    loadingCheckouts.current = true;
+    try {
+      const entries = await Promise.all(
+        projects.map(
+          async (item) => [item.id, await worktreeApi.list(item.id).catch(() => [])] as const,
+        ),
+      );
+      setCheckouts(Object.fromEntries(entries));
+    } finally {
+      loadingCheckouts.current = false;
+    }
   }, [projects]);
 
   // Cards add worktrees while they run, so the list is re-read rather than

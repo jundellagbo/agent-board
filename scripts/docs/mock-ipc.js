@@ -46,8 +46,8 @@
   ];
 
   const agents = [
-    { id: "a1", name: "Claude Code", command: "claude --model {model} \"$AGENT_BOARD_PROMPT\"", env: "", model: "claude-opus-5-5", isDefault: true, ...stamp },
-    { id: "a2", name: "Claude Code (fast)", command: "claude --model {model} \"$AGENT_BOARD_PROMPT\"", env: "", model: "claude-haiku-5-5", isDefault: false, ...stamp },
+    { id: "a1", name: "Claude Code", command: "claude --model {model} \"$AGENT_BOARD_PROMPT\"", env: "", model: "opus", isDefault: true, ...stamp },
+    { id: "a2", name: "Claude Code (fast)", command: "claude --model {model} \"$AGENT_BOARD_PROMPT\"", env: "", model: "haiku", isDefault: false, ...stamp },
   ];
 
   const planDir = "/home/dev/.local/share/dev.agentboard.app/tmp/planner";
@@ -57,6 +57,33 @@
     "release-notes.md": "# Release notes draft\n",
   };
   const planFile = (name) => ({ name, path: `${planDir}/${name}`, size: plans[name].length, modifiedAt: now });
+
+  const tmpDir = "/home/dev/.local/share/dev.agentboard.app/tmp/cards/t1";
+  const tmpContents = {
+    [`${tmpDir}/checkout-safari.svg`]:
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">' +
+      '<rect width="1280" height="800" fill="#f5f5f4"/><rect x="0" y="0" width="1280" height="64" fill="#1c1917"/>' +
+      '<text x="40" y="42" font-family="sans-serif" font-size="24" fill="#fafaf9">storefront · Checkout</text>' +
+      '<rect x="360" y="140" width="560" height="520" rx="16" fill="#fff" stroke="#d6d3d1"/>' +
+      '<text x="400" y="200" font-family="sans-serif" font-size="28" fill="#1c1917">Payment</text>' +
+      '<rect x="400" y="240" width="480" height="64" rx="10" fill="#000"/>' +
+      '<text x="640" y="281" text-anchor="middle" font-family="sans-serif" font-size="22" fill="#fff">Pay with Apple Pay</text>' +
+      '<text x="640" y="350" text-anchor="middle" font-family="sans-serif" font-size="16" fill="#78716c">or pay with card</text>' +
+      '<rect x="400" y="380" width="480" height="52" rx="8" fill="#fff" stroke="#d6d3d1"/>' +
+      '<rect x="400" y="450" width="230" height="52" rx="8" fill="#fff" stroke="#d6d3d1"/>' +
+      '<rect x="650" y="450" width="230" height="52" rx="8" fill="#fff" stroke="#d6d3d1"/>' +
+      '<rect x="400" y="560" width="480" height="56" rx="10" fill="#2563eb"/>' +
+      '<text x="640" y="596" text-anchor="middle" font-family="sans-serif" font-size="20" fill="#fff">Place order</text></svg>',
+    [`${tmpDir}/verification.md`]:
+      "# Verification\n\nApple Pay button renders on Safari 17 and hides on Chrome.\n\n- [x] Button shown when `canMakePayment` resolves\n- [x] Card form stays the default path\n- [ ] E2E on a real device\n",
+  };
+  const tmpFile = (name, kind, mime) => ({
+    cardId: "t1", kind, name, path: `${tmpDir}/${name}`, size: tmpContents[`${tmpDir}/${name}`].length, modifiedAt: now, mime,
+  });
+  const tmpFiles = [
+    tmpFile("checkout-safari.svg", "response", "image/svg+xml"),
+    tmpFile("verification.md", "response", "text/markdown"),
+  ];
 
   const callbacks = new Map();
   let nextCallback = 1;
@@ -83,7 +110,8 @@
     list_runs: () => [],
     reconcile_runs: () => 0,
     get_settings: () => ({}),
-    list_tmp: () => [],
+    list_tmp: ({ cardId }) => tmpFiles.filter((file) => !cardId || file.cardId === cardId),
+    read_tmp: ({ path }) => base64(tmpContents[path] ?? ""),
     tmp_dir: () => null,
     list_plans: () => Object.keys(plans).sort().map(planFile),
     read_plan: ({ name }) => plans[name] ?? "",
@@ -97,6 +125,11 @@
       { key: "github", name: "GitHub", description: "Issues, pull requests and code search.", docs: "", server: "github-mcp", installed: false },
     ],
     list_slash_commands: () => [],
+    list_models: () => [
+      { id: "opus", label: "Opus — for complex work and everyday tasks" },
+      { id: "sonnet", label: "Sonnet — most efficient for simpler tasks" },
+      { id: "haiku", label: "Haiku — fastest for quick answers" },
+    ],
     list_plugins: () => [
       { id: "impeccable", name: "impeccable", description: "Design review and polish for frontend work.", version: "1.4.0", installed: true, enabled: true },
     ],

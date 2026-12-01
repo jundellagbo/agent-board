@@ -263,12 +263,12 @@ pub fn collect(root: &Path, card_id: &str, paths: &[String]) -> Result<Vec<Strin
     Ok(settled)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn collect_tmp(app: AppHandle, card_id: String, paths: Vec<String>) -> Result<Vec<String>> {
     collect(&root(&app)?, &card_id, &paths)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_tmp(app: AppHandle, card_id: Option<String>) -> Result<Vec<TmpFile>> {
     let root = root(&app)?;
     fs::create_dir_all(&root)?;
@@ -277,7 +277,7 @@ pub fn list_tmp(app: AppHandle, card_id: Option<String>) -> Result<Vec<TmpFile>>
 
 /// Adds a file to a card, its content base64 so anything pasted or picked in
 /// the webview arrives intact.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_tmp(
     app: AppHandle,
     card_id: String,
@@ -330,7 +330,7 @@ fn screenshot_command(path: &Path) -> Option<Command> {
 
 /// Takes a screenshot straight onto a card. The capture is interactive — the
 /// person picks the region — so it waits far longer than a normal command.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn screenshot_tmp(app: AppHandle, card_id: String) -> Result<TmpFile> {
     let directory = card_dir(&root(&app)?, &card_id)?.join(TmpKind::Attached.dir());
     fs::create_dir_all(&directory)?;
@@ -385,7 +385,7 @@ fn clipboard_image() -> Option<Vec<u8>> {
 }
 
 /// Attaches the clipboard's image to a card, for a paste the webview swallowed.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn paste_tmp(app: AppHandle, card_id: String) -> Result<TmpFile> {
     let bytes =
         clipboard_image().ok_or_else(|| Error::Invalid("no image on the clipboard".into()))?;
@@ -406,7 +406,7 @@ pub fn paste_tmp(app: AppHandle, card_id: String) -> Result<TmpFile> {
 /// a CLI that confines itself to the working directory cannot open a screenshot
 /// it was handed the path to. Nothing comes back for a card with no files: the
 /// caller drops the flag rather than pointing a CLI at an empty directory.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn tmp_dir(app: AppHandle, card_id: String) -> Result<Option<String>> {
     let root = root(&app)?;
     if list(&root, Some(&card_id))?.is_empty() {
@@ -415,7 +415,7 @@ pub fn tmp_dir(app: AppHandle, card_id: String) -> Result<Option<String>> {
     Ok(Some(card_dir(&root, &card_id)?.to_string_lossy().to_string()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_tmp(app: AppHandle, path: String) -> Result<String> {
     let file = within(&root(&app)?, &path)?;
     if fs::metadata(&file)?.len() > MAX_BYTES {
@@ -424,7 +424,7 @@ pub fn read_tmp(app: AppHandle, path: String) -> Result<String> {
     Ok(base64::engine::general_purpose::STANDARD.encode(fs::read(file)?))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_tmp(app: AppHandle, path: String) -> Result<()> {
     fs::remove_file(within(&root(&app)?, &path)?)?;
     Ok(())
@@ -439,14 +439,14 @@ pub fn clear(app: &AppHandle, card_id: &str) -> Result<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clear_tmp(app: AppHandle, card_id: String) -> Result<()> {
     clear(&app, &card_id)
 }
 
 /// Shows the file where it actually lives, so it can be dragged elsewhere or
 /// opened in something this app knows nothing about.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reveal_tmp(app: AppHandle, path: String) -> Result<String> {
     let file = within(&root(&app)?, &path)?;
     reveal_path(&file)
@@ -457,7 +457,7 @@ pub fn reveal_tmp(app: AppHandle, path: String) -> Result<String> {
 /// The store is one directory per card, so a project has no directory of its
 /// own — this opens the first of its cards that has anything, which is the same
 /// place a person would then navigate from.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reveal_project_tmp(app: AppHandle, db: State<Db>, project_id: String) -> Result<String> {
     let cards: Vec<String> = db.with(|conn| {
         let mut statement =

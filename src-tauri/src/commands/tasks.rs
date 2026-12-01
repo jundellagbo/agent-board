@@ -7,7 +7,7 @@ use crate::db::{new_id, now, Db};
 use crate::error::{Error, Result};
 use crate::models::Task;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_tasks(db: State<Db>, project_id: String) -> Result<Vec<Task>> {
     db.with(|conn| {
         let sql = format!(
@@ -67,7 +67,7 @@ fn reserved_id(id: Option<String>) -> Result<String> {
     Ok(id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_task(
     app: AppHandle,
     db: State<Db>,
@@ -111,9 +111,8 @@ pub fn create_task(
                 patch.github_kind,
                 patch.github_number,
                 patch.branch,
-                // On unless the card says otherwise: two agents in one working
-                // tree overwrite each other, so opting out is the exception.
-                patch.use_worktree.unwrap_or(true),
+                // Off unless the card asks for its own checkout.
+                patch.use_worktree.unwrap_or(false),
                 ts
             ],
         )?;
@@ -122,7 +121,7 @@ pub fn create_task(
     .inspect(|task| crate::board_events::announce(&app, &task.project_id))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_task(app: AppHandle, db: State<Db>, id: String, patch: TaskPatch) -> Result<Task> {
     db.with(|conn| {
         let current = get(conn, &id)?;
@@ -155,7 +154,7 @@ pub fn update_task(app: AppHandle, db: State<Db>, id: String, patch: TaskPatch) 
     .inspect(|task| crate::board_events::announce(&app, &task.project_id))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_task(app: AppHandle, db: State<Db>, id: String) -> Result<()> {
     // Drop the checkout before the row: once the task is gone there is nothing
     // left pointing at the worktree, and git would keep it registered forever.
@@ -197,7 +196,7 @@ pub fn delete_task(app: AppHandle, db: State<Db>, id: String) -> Result<()> {
 
 /// Drag-and-drop lands here: pull the card out of its old column, open a slot in
 /// the new one, then drop it in. `position` past the end appends.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn move_task(
     app: AppHandle,
     db: State<Db>,
@@ -231,7 +230,7 @@ pub fn move_task(
     .inspect(|task| crate::board_events::announce(&app, &task.project_id))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reorder_tasks(
     app: AppHandle,
     db: State<Db>,

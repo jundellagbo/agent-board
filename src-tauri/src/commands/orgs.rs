@@ -5,7 +5,7 @@ use crate::db::{new_id, now, Db};
 use crate::error::{Error, Result};
 use crate::models::Organization;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_orgs(db: State<Db>) -> Result<Vec<Organization>> {
     db.with(|conn| {
         let sql = format!(
@@ -18,7 +18,7 @@ pub fn list_orgs(db: State<Db>) -> Result<Vec<Organization>> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_org(db: State<Db>, name: String) -> Result<Organization> {
     let name = non_empty(name, "organization name")?;
     db.with(|conn| {
@@ -37,7 +37,7 @@ pub fn create_org(db: State<Db>, name: String) -> Result<Organization> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_org(db: State<Db>, id: String, name: String) -> Result<Organization> {
     let name = non_empty(name, "organization name")?;
     db.with(|conn| {
@@ -53,7 +53,7 @@ pub fn rename_org(db: State<Db>, id: String, name: String) -> Result<Organizatio
 }
 
 /// Cascades to the org's projects, their groups and their tasks.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_org(db: State<Db>, id: String) -> Result<()> {
     db.with(|conn| {
         conn.execute("DELETE FROM organizations WHERE id = ?1", params![id])?;

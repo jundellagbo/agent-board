@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { Combobox } from "./Combobox";
-import { modelsFor } from "@/lib/models";
+import { modelsFor, useClaudeModels } from "@/lib/models";
 import { Button, CheckField, Field, Input, Modal, Textarea } from "./ui";
 import type { Agent, BoardGroup, BoardType, GroupPatch } from "@/lib/types";
 
@@ -38,6 +38,7 @@ export function GroupDialog({
   onDelete?: (moveTasksTo?: string) => void;
   onClose: () => void;
 }) {
+  const claudeModels = useClaudeModels();
   const [name, setName] = useState(group?.name ?? "");
   const [boardType, setBoardType] = useState<BoardType>(group?.boardType ?? "custom");
   const [color, setColor] = useState(group?.color ?? "");
@@ -154,7 +155,7 @@ export function GroupDialog({
                   ? `${chosenAgent.model} (the agent's)`
                   : "The agent's model",
               },
-              ...modelsFor(chosenAgent?.command ?? "").map((option) => ({
+              ...modelsFor(chosenAgent?.command ?? "", claudeModels).map((option) => ({
                 value: option.id,
                 label: option.id,
                 hint: option.label,

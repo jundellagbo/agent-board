@@ -47,3 +47,7 @@ infra-llm/
 # tauri
 src-tauri/target/
 src-tauri/gen/schemas/
+
+docs
+# user guide sources (docs.pdf at the root stays tracked)
+/docs/

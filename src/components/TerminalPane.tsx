@@ -6,7 +6,8 @@ import { ColumnsIcon, ExternalLinkIcon, HistoryIcon, RowsIcon, XIcon } from "luc
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "./ui";
-import { systemTerminal as systemTerminalApi } from "@/lib/ipc";
+import { withMcpConfig } from "@/lib/agent";
+import { browser as browserApi, systemTerminal as systemTerminalApi } from "@/lib/ipc";
 import * as terminals from "@/lib/terminals";
 import type { Project } from "@/lib/types";
 
@@ -95,10 +96,14 @@ export function TerminalPane({
     // history — resume where the focused terminal is, not always the project root.
     const cwd = mode === "resume" ? (focusedSession?.cwd ?? project.path) : project.path;
     try {
+      // A resumed agent shares the app's one approved Chrome connection rather
+      // than raising Chrome's Allow dialog again.
+      const browserConfig =
+        mode === "resume" ? await browserApi.mcpConfig(cwd).catch(() => null) : null;
       const id = await terminals.open({
         cwd,
         title: mode === "resume" ? `Resume · ${project.name}` : project.name,
-        command: mode === "resume" ? "claude --resume" : undefined,
+        command: mode === "resume" ? withMcpConfig("claude --resume", browserConfig) : undefined,
       });
       setVisible((current) => (mode === "replace" ? [id] : [...current, id]));
       onActivate(id);

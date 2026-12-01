@@ -71,6 +71,7 @@ pub fn run() {
             commands::system_terminal::open_system_terminal,
             commands::editor::open_in_editor,
             commands::slash::list_slash_commands,
+            commands::slash::list_models,
             commands::browser::browser_mcp_config,
             commands::settings::get_settings,
             commands::settings::set_setting,

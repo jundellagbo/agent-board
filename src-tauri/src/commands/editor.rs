@@ -39,13 +39,13 @@ pub fn available(on_path: impl Fn(&str) -> bool) -> Vec<Editor> {
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_editors() -> Vec<Editor> {
     available(|command| which(command).is_some())
 }
 
 /// Opens a directory in an editor and leaves it running on its own.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_in_editor(path: String, command: Option<String>) -> Result<String> {
     let directory = PathBuf::from(&path);
     if !directory.exists() {

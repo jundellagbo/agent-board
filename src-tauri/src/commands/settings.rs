@@ -9,7 +9,7 @@ use crate::error::Result;
 /// A flat key/value store. Settings are read as a whole at startup and written
 /// one key at a time, so there is no schema to migrate when a preference is
 /// added or dropped.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_settings(db: State<Db>) -> Result<HashMap<String, String>> {
     db.with(|conn| {
         let mut stmt = conn.prepare("SELECT key, value FROM settings")?;
@@ -18,7 +18,7 @@ pub fn get_settings(db: State<Db>) -> Result<HashMap<String, String>> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_setting(db: State<Db>, key: String, value: String) -> Result<()> {
     db.with(|conn| {
         conn.execute(
@@ -30,7 +30,7 @@ pub fn set_setting(db: State<Db>, key: String, value: String) -> Result<()> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clear_setting(db: State<Db>, key: String) -> Result<()> {
     db.with(|conn| {
         conn.execute("DELETE FROM settings WHERE key = ?1", params![key])?;

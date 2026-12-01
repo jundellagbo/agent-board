@@ -1,8 +1,10 @@
 "use client";
 
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
 import { EditorView } from "@codemirror/view";
+import { tags } from "@lezer/highlight";
 import CodeMirror from "@uiw/react-codemirror";
 import { Maximize2Icon, Minimize2Icon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -40,10 +42,37 @@ const surface = EditorView.theme({
   },
 });
 
+// CodeMirror's default palette paints links and URLs a fixed navy that all but
+// disappears on a dark surface. Markdown reads by weight and shade instead:
+// text stays the text colour, the markup around it recedes.
+const markup = HighlightStyle.define([
+  { tag: tags.heading, fontWeight: "600", color: "var(--foreground)" },
+  { tag: tags.heading1, fontSize: "1.15em" },
+  { tag: tags.strong, fontWeight: "600" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strikethrough, textDecoration: "line-through" },
+  {
+    tag: tags.link,
+    color: "var(--foreground)",
+    textDecoration: "underline",
+    textDecorationColor: "var(--muted-foreground)",
+    textUnderlineOffset: "2px",
+  },
+  { tag: [tags.url, tags.processingInstruction, tags.contentSeparator, tags.meta], color: "var(--muted-foreground)" },
+  { tag: tags.quote, color: "var(--muted-foreground)", fontStyle: "italic" },
+  { tag: tags.monospace, color: "var(--foreground)" },
+  { tag: tags.comment, color: "var(--muted-foreground)", fontStyle: "italic" },
+  { tag: [tags.keyword, tags.operatorKeyword, tags.modifier], fontWeight: "600" },
+  { tag: [tags.string, tags.inserted], color: "var(--success)" },
+  { tag: [tags.number, tags.bool, tags.atom, tags.deleted], color: "var(--warning)" },
+  { tag: tags.invalid, color: "var(--destructive)" },
+]);
+
 const EXTENSIONS = [
   markdown({ base: markdownLanguage, codeLanguages: languages }),
   EditorView.lineWrapping,
   surface,
+  syntaxHighlighting(markup),
 ];
 
 export function PlanEditor({ name, onSaved }: { name: string; onSaved: () => void }) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { CornerDownLeftIcon, PlayIcon } from "lucide-react";
+import { CornerDownLeftIcon, HistoryIcon, PlayIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { StatusBadge } from "./StatusBadge";
@@ -24,20 +24,25 @@ export function TaskPreview({
   task,
   onRun,
   onContinue,
+  onResume,
   onClose,
 }: {
   task: Task;
   onRun: () => void;
   /** Rejoins the agent that is still there, with the next thing to do. */
   onContinue: (next: string) => void;
+  /** Reopens the card's last conversation when its session is gone. */
+  onResume: () => void;
   onClose: () => void;
 }) {
   const [runs, setRuns] = useState<TaskRun[] | null>(null);
-  const [live, setLive] = useState(false);
+  // null while the check is still out, so "gone" is never claimed too early.
+  const [live, setLive] = useState<boolean | null>(null);
   const [next, setNext] = useState("");
 
   useEffect(() => {
     let current = true;
+    setLive(null);
     void resumable(task.id).then((found) => current && setLive(found));
     return () => {
       current = false;
@@ -56,6 +61,7 @@ export function TaskPreview({
   }, [task.id]);
 
   const last = runs?.[0];
+  const resumesClaude = runs?.some((run) => /\bclaude\b/.test(run.command)) ?? false;
 
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-[calc(var(--radius)*1.5)] border border-border bg-card">
@@ -110,6 +116,28 @@ export function TaskPreview({
               Continue session
             </Button>
           </div>
+        </div>
+      )}
+
+      {live === null && runs && runs.length > 0 && (
+        <p className="border-b border-border px-3 py-2 text-xs text-muted-foreground">
+          Looking for this card&apos;s session…
+        </p>
+      )}
+
+      {live === false && runs && runs.length > 0 && (
+        <div className="flex items-center gap-3 border-b border-border px-3 py-2">
+          <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+            This card&apos;s session is no longer available — the agent exited or the app was
+            restarted.
+            {resumesClaude ? " You can reopen its last conversation." : ""}
+          </p>
+          {resumesClaude && (
+            <Button size="sm" variant="outline" onClick={onResume}>
+              <HistoryIcon />
+              Resume conversation
+            </Button>
+          )}
         </div>
       )}
 

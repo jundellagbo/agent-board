@@ -14,6 +14,7 @@ import {
   pickModel,
   priorWork,
   resolveCommand,
+  resumeTarget,
   taskPrompt,
   withMcpConfig,
 } from "@/lib/agent";
@@ -25,6 +26,7 @@ import {
   worktrees as worktreeApi,
 } from "@/lib/ipc";
 import { announceApproval } from "@/lib/notify";
+import { stateAfterWaiting } from "@/lib/orphans";
 import { useStore } from "@/lib/store";
 import * as terminals from "@/lib/terminals";
 import type { BoardGroup, Task } from "@/lib/types";
@@ -68,6 +70,19 @@ export function AppShell() {
       setSessionError(cause instanceof Error ? cause.message : String(cause));
     }
   }, []);
+
+  // The session going idle is what closes these runs, so once it has, an
+  // approval prompt clearing must not put the card back on Working.
+  const reportWaiting = useCallback(
+    (task: Task, waiting: boolean) => {
+      if (waiting && project) void announceApproval(notifications, task, project.name);
+      const settled = terminals.find(task.id)?.finished === true;
+      void taskApi
+        .update(task.id, { runState: stateAfterWaiting(waiting, settled, settled) })
+        .catch(() => undefined);
+    },
+    [project, notifications],
+  );
 
   /** Starts an agent on a card. Only ever from an explicit Run. */
   const runTask = useCallback(
@@ -116,12 +131,7 @@ export function AppShell() {
           title: task.title,
           taskId: task.id,
           onIdle: () => void finishTask(task.id, "done"),
-          onWaiting: (waiting) => {
-            if (waiting) void announceApproval(notifications, task, project.name);
-            void taskApi
-              .update(task.id, { runState: waiting ? "needs_approval" : "running" })
-              .catch(() => undefined);
-          },
+          onWaiting: (waiting) => reportWaiting(task, waiting),
         });
         setActiveSession(id);
         setPreview(null);
@@ -130,7 +140,7 @@ export function AppShell() {
         setSessionError(cause instanceof Error ? cause.message : String(cause));
       }
     },
-    [project, agents, notifications, finishTask],
+    [project, agents, finishTask, reportWaiting],
   );
 
   /**
@@ -141,6 +151,14 @@ export function AppShell() {
   const continueTask = useCallback(
     async (task: Task, next: string) => {
       if (!project) return;
+      // The session can end between the preview checking and this click; tmux
+      // would then quietly start a bare shell and type the instruction into it.
+      if (!(await terminals.resumable(task.id))) {
+        setSessionError(
+          "This card's session is no longer available — it ended or the app restarted. Resume its last conversation or run it again.",
+        );
+        return;
+      }
       try {
         const id = await terminals.open({
           // No command: `tmux new-session -A` rejoins the session that is
@@ -149,12 +167,7 @@ export function AppShell() {
           title: task.title,
           taskId: task.id,
           onIdle: () => void finishTask(task.id, "done"),
-          onWaiting: (waiting) => {
-            if (waiting) void announceApproval(notifications, task, project.name);
-            void taskApi
-              .update(task.id, { runState: waiting ? "needs_approval" : "running" })
-              .catch(() => undefined);
-          },
+          onWaiting: (waiting) => reportWaiting(task, waiting),
         });
         // Straight after the attach: the tty buffers input the agent has not
         // read yet, so there is no prompt to wait for.
@@ -168,7 +181,37 @@ export function AppShell() {
         setSessionError(cause instanceof Error ? cause.message : String(cause));
       }
     },
-    [project, notifications, finishTask],
+    [project, finishTask, reportWaiting],
+  );
+
+  /** Reopens the card's last Claude conversation once its live session is gone. */
+  const resumeTask = useCallback(
+    async (task: Task) => {
+      if (!project) return;
+      try {
+        const { command, cwd } = resumeTarget(
+          await runApi.list(task.id).catch(() => []),
+          task.worktreePath ?? project.path,
+        );
+        const browserConfig = await browserApi.mcpConfig(cwd).catch(() => null);
+        const id = await terminals.open({
+          cwd,
+          command: withMcpConfig(command, browserConfig),
+          title: task.title,
+          taskId: task.id,
+          onIdle: () => void finishTask(task.id, "done"),
+          onWaiting: (waiting) => reportWaiting(task, waiting),
+        });
+        await taskApi.update(task.id, { runState: "running" }).catch(() => undefined);
+        setActiveSession(id);
+        setPreview(null);
+        setBoardVersion((version) => version + 1);
+        setSessionError(null);
+      } catch (cause) {
+        setSessionError(cause instanceof Error ? cause.message : String(cause));
+      }
+    },
+    [project, finishTask, reportWaiting],
   );
 
   /**
@@ -224,6 +267,7 @@ export function AppShell() {
               task={preview.task}
               onRun={() => void runTask(preview.task, preview.group, preview.groups)}
               onContinue={(next) => void continueTask(preview.task, next)}
+              onResume={() => void resumeTask(preview.task)}
               onClose={() => setPreview(null)}
             />
           ) : view === "terminal" ? (

@@ -74,29 +74,41 @@ fn dedup_sorted(mut found: Vec<SlashCommand>) -> Vec<SlashCommand> {
 }
 
 fn cli_commands(project: Option<&Path>) -> Vec<SlashCommand> {
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (Instant, Vec<SlashCommand>)>>> = OnceLock::new();
+    initialize(project)
+        .as_ref()
+        .and_then(|reply| reply.get("commands")?.as_array().cloned())
+        .map(|listed| listed.iter().filter_map(from_cli).collect())
+        .unwrap_or_default()
+}
+
+/// The CLI's `initialize` reply for this directory, reused for a minute. Both
+/// the slash commands and the `/model` list come out of it, so one ask serves
+/// both. A failed ask keeps whatever it last said rather than dropping to nothing.
+fn initialize(project: Option<&Path>) -> Option<Value> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (Instant, Value)>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     let key = project.map(Path::to_path_buf).unwrap_or_default();
+    let cached = cache.lock().ok().and_then(|c| c.get(&key).cloned());
 
-    if let Some((at, list)) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+    if let Some((at, reply)) = &cached {
         if at.elapsed() < CLI_FRESH {
-            return list;
+            return Some(reply.clone());
         }
     }
-    let Some(list) = ask_cli(project) else {
-        // A failed ask keeps whatever it last said rather than dropping to nothing.
-        return cache.lock().ok().and_then(|c| c.get(&key).map(|e| e.1.clone())).unwrap_or_default();
+    let Some(reply) = ask_cli(project) else {
+        return cached.map(|(_, reply)| reply);
     };
     if let Ok(mut c) = cache.lock() {
-        c.insert(key, (Instant::now(), list.clone()));
+        c.insert(key, (Instant::now(), reply.clone()));
     }
-    list
+    Some(reply)
 }
 
 /// Starts a headless session and sends only the SDK's `initialize` request,
-/// whose reply lists the loaded commands. No prompt is sent, so no model call
-/// is made; hooks and MCP servers are kept off so asking has no side effects.
-fn ask_cli(project: Option<&Path>) -> Option<Vec<SlashCommand>> {
+/// whose reply lists the loaded commands and models. No prompt is sent, so no
+/// model call is made; hooks and MCP servers are kept off so asking has no side
+/// effects.
+fn ask_cli(project: Option<&Path>) -> Option<Value> {
     let mut command = crate::platform::command("claude");
     command
         .args([
@@ -138,8 +150,51 @@ fn ask_cli(project: Option<&Path>) -> Option<Vec<SlashCommand>> {
     let _ = child.wait();
 
     let json: Value = serde_json::from_str(&reply?).ok()?;
-    let listed = json.pointer("/response/response/commands")?.as_array()?;
-    Some(listed.iter().filter_map(from_cli).collect())
+    json.pointer("/response/response").cloned()
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelOption {
+    /// What `--model` takes: an alias such as `opus`, or a full model id.
+    pub id: String,
+    pub label: String,
+}
+
+/// The models the installed CLI's `/model` picker offers right now, so the
+/// board follows the CLI as models are released instead of a list baked in.
+#[tauri::command]
+pub async fn list_models(
+    db: State<'_, Db>,
+    project_id: Option<String>,
+) -> Result<Vec<ModelOption>> {
+    let project = match project_id {
+        Some(id) => Some(PathBuf::from(db.with(|conn| projects::get(conn, &id))?.path)),
+        None => None,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        initialize(project.as_deref())
+            .as_ref()
+            .and_then(|reply| reply.get("models")?.as_array().cloned())
+            .map(|models| models.iter().filter_map(model_option).collect())
+            .unwrap_or_default()
+    })
+    .await
+    .map_err(|e| crate::error::Error::Invalid(e.to_string()))
+}
+
+fn model_option(value: &Value) -> Option<ModelOption> {
+    let id = value.get("value")?.as_str()?.trim();
+    // "default" is the absence of a choice, which an empty field already says.
+    if id.is_empty() || id == "default" {
+        return None;
+    }
+    let name = value.get("displayName").and_then(Value::as_str).unwrap_or(id);
+    let label = match value.get("description").and_then(Value::as_str).map(str::trim) {
+        Some(description) if !description.is_empty() => format!("{name} — {description}"),
+        _ => name.to_string(),
+    };
+    Some(ModelOption { id: id.to_string(), label })
 }
 
 fn from_cli(value: &Value) -> Option<SlashCommand> {

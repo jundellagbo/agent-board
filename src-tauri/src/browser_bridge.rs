@@ -77,21 +77,40 @@ pub fn mcp_config(cwd: &Path) -> Option<String> {
     Some(json!({ "mcpServers": { "chrome-devtools": server } }).to_string())
 }
 
-/// The user's `chrome-devtools` server — project-local first, as the CLI picks —
-/// when it attaches to the running Chrome rather than launching its own.
+/// The user's `chrome-devtools` server when it attaches to the running Chrome
+/// rather than launching its own. Looked for as the CLI would — project-local,
+/// the directory's `.mcp.json`, then user scope — and finally under any other
+/// project: a card runs in its own worktree, a directory the CLI has never
+/// recorded, and missing the server there let every card's agent connect on
+/// its own and raise Chrome's Allow dialog again.
 fn configured_server(config: &Path, cwd: &Path) -> Option<Value> {
     let config: Value = serde_json::from_str(&std::fs::read_to_string(config).ok()?).ok()?;
-    let local = config
-        .get("projects")
+    let shared = cwd.join(".mcp.json");
+    let shared: Option<Value> = std::fs::read_to_string(shared)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok());
+    let projects = config.get("projects").and_then(Value::as_object);
+
+    let local = projects
         .and_then(|projects| projects.get(cwd.to_string_lossy().as_ref()))
         .and_then(|project| project.pointer("/mcpServers/chrome-devtools"));
-    let server = local.or_else(|| config.pointer("/mcpServers/chrome-devtools"))?.clone();
-    let auto = server
-        .get("args")?
-        .as_array()?
-        .iter()
-        .any(|arg| arg.as_str() == Some("--autoConnect"));
-    auto.then_some(server)
+    let elsewhere = projects.into_iter().flat_map(|projects| projects.values()).filter_map(
+        |project| project.pointer("/mcpServers/chrome-devtools"),
+    );
+    local
+        .into_iter()
+        .chain(shared.as_ref().and_then(|shared| shared.pointer("/mcpServers/chrome-devtools")))
+        .chain(config.pointer("/mcpServers/chrome-devtools"))
+        .chain(elsewhere)
+        .find(|server| auto_connects(server))
+        .cloned()
+}
+
+fn auto_connects(server: &Value) -> bool {
+    server
+        .get("args")
+        .and_then(Value::as_array)
+        .is_some_and(|args| args.iter().any(|arg| arg.as_str() == Some("--autoConnect")))
 }
 
 /// Where Chrome is listening, from the `DevToolsActivePort` file it writes into
@@ -485,6 +504,11 @@ mod tests {
 
         std::fs::write(&config, r#"{"mcpServers":{},"projects":{"/work":{"mcpServers":{"chrome-devtools":{"command":"x","args":["--autoConnect"]}}}}}"#).unwrap();
         assert_eq!(configured_server(&config, Path::new("/work")).unwrap()["command"], "x");
+        assert_eq!(
+            configured_server(&config, Path::new("/worktrees/card-1")).unwrap()["command"],
+            "x",
+            "a card's worktree shares the server its project registered"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -286,7 +286,8 @@ function scanScreens() {
     session.dirty = false;
 
     const screen = screenText(session);
-    if (screen !== session.settled) {
+    const redrawn = screen !== session.settled;
+    if (redrawn) {
       session.settled = screen;
       session.settledAt = Date.now();
     }
@@ -294,6 +295,15 @@ function scanScreens() {
     collectFiles(session, screen);
 
     const status = detectStatus(screen);
+    const waiting = detectApproval(screen);
+
+    // A closed run whose agent is put back to work in the same session — a
+    // follow-up, Continue, or someone typing into it — must be closed again
+    // when it next goes quiet, or its card is left on Working for good.
+    if (session.reported && redrawn && (status !== null || waiting)) {
+      session.reported = undefined;
+      notify();
+    }
     if (status && !session.ready) {
       session.ready = true;
       session.onReady?.();
@@ -303,7 +313,6 @@ function scanScreens() {
     const recentChanged = recent.join("\n") !== session.recent.join("\n");
     if (recentChanged) session.recent = recent;
 
-    const waiting = detectApproval(screen);
     const changed = status !== session.status || waiting !== session.waiting;
     session.status = status;
     if (!changed) {
@@ -327,17 +336,14 @@ function observe(session: Attached, bytes: Uint8Array) {
   // The status itself is read from the screen only: the byte tail keeps old
   // spinner frames after the agent has stopped, which would hold a finished card
   // on Working.
+  // Waiting is likewise read from the screen only: the tail still holds prompts
+  // that were answered long ago, so it flipped waiting on with every chunk and
+  // the screen scan flipped it off again — and each "off" wrote the card back
+  // to running, even after its run had been closed.
   if (!session.ready && detectStatus(session.tail)) {
     session.ready = true;
     session.onReady?.();
   }
-  const waiting = detectApproval(session.tail);
-  if (waiting === session.waiting) return;
-
-  const wasWaiting = session.waiting;
-  session.waiting = waiting;
-  notify();
-  if (waiting !== wasWaiting) session.onWaiting?.(waiting);
 }
 
 function finished(id: string, code: number) {
@@ -431,7 +437,11 @@ export async function open(
   // The canvas renderer repaints the whole grid; an agent redrawing a spinner
   // several times a second is exactly the case it handles worst.
   try {
-    term.loadAddon(new WebglAddon());
+    const webgl = new WebglAddon();
+    // A lost context (GPU reset, too many live contexts) otherwise leaves a
+    // frozen canvas; dropping the addon falls back to the default renderer.
+    webgl.onContextLoss(() => webgl.dispose());
+    term.loadAddon(webgl);
   } catch {
     // Some machines have no working WebGL; the default renderer still works.
   }

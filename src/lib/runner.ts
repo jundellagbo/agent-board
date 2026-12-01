@@ -5,8 +5,10 @@ import {
   resolveCommand,
   taskPrompt,
   withMcpConfig,
+  withSessionId,
 } from "./agent";
 import { nextClaim, type Column } from "./claim";
+import { stateAfterWaiting } from "./orphans";
 import { REMOTE_COMMAND } from "./remote";
 import {
   browser as browserApi,
@@ -21,7 +23,31 @@ import type { Agent, BoardGroup, Project, Task, TaskRun } from "./types";
 export { nextClaim };
 export type { Column };
 
+/** Cards whose agent is being started right now, so the board's reconciler
+ *  does not mistake a card still preparing its worktree for an orphan. */
+const starting = new Set<string>();
+
+export function isStarting(taskId: string): boolean {
+  return starting.has(taskId);
+}
+
 export async function start(
+  card: Task,
+  group: BoardGroup,
+  context: { project: Project; agents: Agent[]; groups: BoardGroup[] },
+  onFinished: (exitCode: number) => void,
+  onProgress?: () => void,
+  onWaiting?: (waiting: boolean) => void,
+): Promise<void> {
+  starting.add(card.id);
+  try {
+    await launch(card, group, context, onFinished, onProgress, onWaiting);
+  } finally {
+    starting.delete(card.id);
+  }
+}
+
+async function launch(
   card: Task,
   group: BoardGroup,
   context: { project: Project; agents: Agent[]; groups: BoardGroup[] },
@@ -70,19 +96,30 @@ export async function start(
   const browserConfig = await browserApi.mcpConfig(cwd).catch(() => null);
   const command = template
     ? withMcpConfig(
-        resolveCommand(template, {
-          task,
-          group,
-          path: cwd,
-          history,
-          model: pickModel(task, group, agent),
-          tmp: scratch,
-        }),
+        withSessionId(
+          resolveCommand(template, {
+            task,
+            group,
+            path: cwd,
+            history,
+            model: pickModel(task, group, agent),
+            tmp: scratch,
+          }),
+          crypto.randomUUID(),
+        ),
         browserConfig,
       )
     : "";
 
-  const run = await runApi.claim(task.id, command || "$SHELL", cwd, agent?.id);
+  let run: TaskRun;
+  try {
+    run = await runApi.claim(task.id, command || "$SHELL", cwd, agent?.id);
+  } catch (cause) {
+    // Left queued, the card would hold its lane and stop every card behind it.
+    await taskApi.update(card.id, { runState: "failed" }).catch(() => null);
+    onProgress?.();
+    throw cause;
+  }
 
   // Assigned by the open below; the callbacks that use it only fire afterwards.
   let sessionId = "";
@@ -124,14 +161,28 @@ export async function start(
       },
       onWaiting: (waiting) => {
         onWaiting?.(waiting);
+        const runState = stateAfterWaiting(
+          waiting,
+          closed,
+          terminals.find(task.id)?.finished === true,
+        );
         void taskApi
-          .update(task.id, { runState: waiting ? "needs_approval" : "running" })
+          .update(task.id, { runState })
           .then(() => onProgress?.())
           .catch(() => undefined);
       },
       // An interactive agent does not exit when it finishes; it goes quiet at
       // its own prompt, and that is the normal end of a run.
-      onIdle: (transcript) => void close(0, "exited", transcript),
+      // A later idle means the agent was put back to work after its run closed
+      // and has finished again; the run is not reopened, but the card is
+      // settled, since being put back to work turned it to running.
+      onIdle: (transcript) => {
+        if (!closed) return void close(0, "exited", transcript);
+        void taskApi
+          .update(task.id, { runState: "done" })
+          .then(() => onProgress?.())
+          .catch(() => undefined);
+      },
       // The transcript tail becomes the next column's context. It arrives with
       // the exit rather than being looked up, so a command that dies during
       // spawn still reports what it managed to print.

@@ -30,7 +30,7 @@ export function readDraft(groupId: string): Draft | null {
       model: draft.model ?? "",
       branch: draft.branch ?? "",
       newBranch: draft.newBranch ?? "",
-      useWorktree: draft.useWorktree ?? true,
+      useWorktree: draft.useWorktree ?? false,
     };
   } catch {
     return null;

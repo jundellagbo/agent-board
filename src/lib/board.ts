@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { Reloader } from "./reloader";
 import { board as boardApi, groups as groupApi, tasks as taskApi } from "./ipc";
 import type { BoardGroup, GroupPatch, Task, TaskPatch } from "./types";
 
@@ -16,32 +17,34 @@ export function useBoard(projectId: string | null) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    if (!projectId) {
-      setGroups([]);
-      setTasks([]);
+  const reloader = useRef<Reloader<string | null, [BoardGroup[], Task[]]> | null>(null);
+  reloader.current ??= new Reloader<string | null, [BoardGroup[], Task[]]>(
+    projectId,
+    (id) =>
+      id
+        ? Promise.all([groupApi.list(id), taskApi.list(id)])
+        : Promise.resolve([[], []] as [BoardGroup[], Task[]]),
+    (_, result) => {
+      if (result.ok) {
+        setGroups(result.value[0]);
+        setTasks(result.value[1]);
+        setError(null);
+      } else {
+        const cause = result.error;
+        setError(cause instanceof Error ? cause.message : String(cause));
+      }
       setLoading(false);
-      return;
-    }
-    try {
-      const [nextGroups, nextTasks] = await Promise.all([
-        groupApi.list(projectId),
-        taskApi.list(projectId),
-      ]);
-      setGroups(nextGroups);
-      setTasks(nextTasks);
-      setError(null);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setLoading(false);
-    }
-  }, [projectId]);
+    },
+  );
+
+  const refresh = useCallback(() => reloader.current!.refresh(), []);
 
   useEffect(() => {
+    setGroups([]);
+    setTasks([]);
     setLoading(true);
-    void refresh();
-  }, [refresh]);
+    void reloader.current!.select(projectId);
+  }, [projectId]);
 
   // Anything that moves a card says so, from wherever it happened — the runner,
   // another window, a card finishing long after the click that started it.

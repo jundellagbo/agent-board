@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use portable_pty::{Child, CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
@@ -12,6 +13,9 @@ use crate::error::{Error, Result};
 
 pub const OUTPUT_EVENT: &str = "pty://output";
 pub const EXIT_EVENT: &str = "pty://exit";
+
+const FRAME: Duration = Duration::from_millis(16);
+const FRAME_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -149,20 +153,41 @@ fn pump<R: Runtime>(
     id: String,
     mut reader: Box<dyn Read + Send>,
 ) {
+    let (chunks, received) = std::sync::mpsc::channel::<Vec<u8>>();
     std::thread::spawn(move || {
         let mut buffer = [0u8; 8192];
         loop {
             match reader.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(read) => {
-                    let payload = PtyOutput {
-                        id: id.clone(),
-                        bytes: base64::engine::general_purpose::STANDARD.encode(&buffer[..read]),
-                    };
-                    if app.emit(OUTPUT_EVENT, payload).is_err() {
+                    if chunks.send(buffer[..read].to_vec()).is_err() {
                         break;
                     }
                 }
+            }
+        }
+    });
+
+    std::thread::spawn(move || {
+        // One event per read swamped the webview's IPC queue whenever an agent
+        // redrew its screen, freezing the whole window; reads are coalesced
+        // into roughly one event per frame instead.
+        while let Ok(first) = received.recv() {
+            let mut frame = first;
+            let deadline = Instant::now() + FRAME;
+            while frame.len() < FRAME_BYTES {
+                let Some(left) = deadline.checked_duration_since(Instant::now()) else { break };
+                match received.recv_timeout(left) {
+                    Ok(more) => frame.extend_from_slice(&more),
+                    Err(_) => break,
+                }
+            }
+            let payload = PtyOutput {
+                id: id.clone(),
+                bytes: base64::engine::general_purpose::STANDARD.encode(&frame),
+            };
+            if app.emit(OUTPUT_EVENT, payload).is_err() {
+                break;
             }
         }
 
@@ -306,6 +331,99 @@ mod tests {
         }
         assert!(seen.contains("agent-board"), "pty output was {seen:?}");
         assert!(manager.ids().is_empty(), "the session is dropped once it exits");
+    }
+
+    /// Spawns `command` in a real pty and collects every output event until exit.
+    #[cfg(unix)]
+    fn run_collecting(command: &str) -> (Vec<(std::time::Instant, usize)>, Vec<u8>, i32) {
+        use std::sync::mpsc::channel;
+        use tauri::Listener;
+
+        enum Seen {
+            Output(Vec<u8>),
+            Exit(i32),
+        }
+        let app = tauri::test::mock_app();
+        let handle = app.handle().clone();
+        let (tx, rx) = channel();
+        let output = tx.clone();
+        handle.listen(OUTPUT_EVENT, move |event| {
+            let payload: PtyOutput = serde_json::from_str(event.payload()).unwrap();
+            let bytes = base64::engine::general_purpose::STANDARD.decode(payload.bytes).unwrap();
+            let _ = output.send(Seen::Output(bytes));
+        });
+        handle.listen(EXIT_EVENT, move |event| {
+            let payload: PtyExit = serde_json::from_str(event.payload()).unwrap();
+            let _ = tx.send(Seen::Exit(payload.code));
+        });
+
+        let manager = PtyManager::default();
+        manager
+            .spawn(
+                &handle,
+                SpawnOptions {
+                    cwd: "/tmp".into(),
+                    command: Some(command.into()),
+                    env: HashMap::new(),
+                    cols: Some(80),
+                    rows: Some(24),
+                    share_as: None,
+                },
+            )
+            .unwrap();
+
+        let mut events = Vec::new();
+        let mut all = Vec::new();
+        loop {
+            match rx.recv_timeout(Duration::from_secs(60)).expect("the pty never exited") {
+                Seen::Output(bytes) => {
+                    events.push((Instant::now(), bytes.len()));
+                    all.extend(bytes);
+                }
+                Seen::Exit(code) => return (events, all, code),
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_flood_of_output_is_coalesced_without_losing_a_byte() {
+        // 20 MB as fast as the pty can carry it: one event per 8 KB read was
+        // ~2,500 IPC messages, which is what froze the window.
+        let total = 20_000_000;
+        let started = Instant::now();
+        let (events, all, code) =
+            run_collecting(&format!("sh -c \"head -c {total} /dev/zero | tr '\\\\0' a\""));
+        let elapsed = started.elapsed();
+
+        assert_eq!(code, 0);
+        // A pty turns \n into \r\n but there are none here; every byte arrives.
+        assert_eq!(all.iter().filter(|&&b| b == b'a').count(), total, "bytes were lost");
+        let per_second = events.len() as f64 / elapsed.as_secs_f64();
+        eprintln!(
+            "flood: {} bytes in {} events over {:?} ({per_second:.0} events/s)",
+            all.len(),
+            events.len(),
+            elapsed
+        );
+        assert!(
+            events.len() * 8192 * 4 < total,
+            "{} events for {total} bytes: reads are not being coalesced",
+            events.len()
+        );
+        assert!(per_second < 200.0, "{per_second:.0} events/s would still swamp the webview");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_small_write_still_arrives_at_once() {
+        // Coalescing must not add visible lag to an agent typing a line.
+        let started = Instant::now();
+        let (events, all, code) = run_collecting("echo ready");
+        assert_eq!(code, 0);
+        assert!(String::from_utf8_lossy(&all).contains("ready"));
+        let first = events.first().expect("no output").0 - started;
+        assert!(first < Duration::from_millis(500), "first output took {first:?}");
     }
 
     #[test]

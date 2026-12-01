@@ -14,7 +14,7 @@ import { appendPath } from "@/lib/compose";
 import { commandName, commandQuery } from "@/lib/compose";
 import { clearDraft, readDraft, writeDraft } from "@/lib/drafts";
 import { slash as slashApi, tmp as tmpApi, worktrees as worktreeApi } from "@/lib/ipc";
-import { modelsFor } from "@/lib/models";
+import { modelsFor, useClaudeModels } from "@/lib/models";
 
 import { cardFromInput, looksLikeGithub } from "@/lib/github";
 
@@ -60,6 +60,7 @@ export function Column({
   onRemoveFile: (file: TmpFile) => void;
   editor?: string;
 }) {
+  const claudeModels = useClaudeModels();
   const { group, tasks } = column;
   const composer = useRef<HTMLFormElement>(null);
   const { agents, project, branch: scope } = useStore();
@@ -98,9 +99,9 @@ export function Column({
   const [branch, setBranch] = useState(scope ?? "");
   const [newBranch, setNewBranch] = useState("");
   const [branches, setBranches] = useState<string[]>([]);
-  // Two agents editing one working tree overwrite each other, so a card gets its
-  // own checkout unless someone says otherwise.
-  const [useWorktree, setUseWorktree] = useState(true);
+  // Off unless asked for: a checkout per card costs disk and setup time, and
+  // most cards run one at a time in the project directory.
+  const [useWorktree, setUseWorktree] = useState(false);
 
   useEffect(() => {
     if (!composing) setBranch(scope ?? "");
@@ -159,7 +160,7 @@ export function Column({
     setModel("");
     setBranch(scope ?? "");
     setNewBranch("");
-    setUseWorktree(true);
+    setUseWorktree(false);
     setComposing(false);
     // Abandoning the card abandons what was attached to it: those files are
     // filed under an id no card will ever have.
@@ -369,7 +370,7 @@ export function Column({
                     value: "",
                     label: chosenAgent?.model ? `${chosenAgent.model} (default)` : "Agent's model",
                   },
-                  ...modelsFor(chosenAgent?.command ?? "").map((option) => ({
+                  ...modelsFor(chosenAgent?.command ?? "", claudeModels).map((option) => ({
                     value: option.id,
                     label: option.id,
                     hint: option.label,

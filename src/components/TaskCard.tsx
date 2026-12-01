@@ -114,48 +114,69 @@ function Controls({
   );
 }
 
-/**
- * What the agent says it is doing right now, e.g. "Jitterbugging… (12s)".
- *
- * The row has a fixed height and truncates, so the status changing every second
- * never moves the cards underneath; it is only drawn while a run is live.
- */
-function Activity({ task, status }: { task: Task; status?: string }) {
-  if (!LIVE.includes(task.runState)) return null;
-  const label = task.runState === "needs_approval" ? "Waiting for you" : (status ?? "Working…");
-  return (
-    <div className="mt-1.5 space-y-1">
-      <div className="h-1 overflow-hidden rounded-full bg-muted">
-        <span className="activity-bar block h-full w-1/3 rounded-full bg-primary" />
-      </div>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <p className="h-4 truncate font-mono text-[0.6875rem] leading-4 text-primary">
-              {label}
-            </p>
-          }
-        />
-        <TooltipContent>{label}</TooltipContent>
-      </Tooltip>
-    </div>
-  );
-}
+/** Placeholder lines while a live card has nothing on screen yet, so a running
+ *  card never looks idle. */
+const STARTING: Partial<Record<RunState, string>> = {
+  queued: "Preparing the agent…",
+  planning: "Planning…",
+};
 
-/** The agent's last few lines, so a card says what is happening without a trip to its terminal. */
-function MiniTerminal({ lines }: { lines?: string[] }) {
-  if (!lines || lines.length === 0) return null;
+/**
+ * The card's mini-terminal: the agent's last few lines plus its own status
+ * line, e.g. "Jitterbugging… (12s)". Always drawn while a run is live, so the
+ * card says what is happening without a trip to its terminal. The status row
+ * has a fixed height and truncates, so a status changing every second never
+ * moves the cards underneath.
+ */
+function MiniTerminal({ task, status, lines }: { task: Task; status?: string; lines?: string[] }) {
+  const live = LIVE.includes(task.runState);
+  const shown = lines && lines.length > 0 ? lines : null;
+  if (!live && !shown) return null;
+
+  const waiting = task.runState === "needs_approval";
+  const label = waiting ? "Waiting for you" : (status ?? "Working…");
   return (
-    <pre
-      aria-label="Latest terminal output"
-      className="mt-1.5 overflow-hidden rounded-md border border-border bg-background px-2 py-1 font-mono text-[0.6875rem] leading-snug text-muted-foreground"
+    <div
+      aria-label="Agent terminal"
+      className="mt-1.5 overflow-hidden rounded-md border border-border bg-background font-mono text-[0.6875rem] leading-snug"
     >
-      {lines.map((line, index) => (
-        <span key={index} className="block truncate">
-          {line}
-        </span>
-      ))}
-    </pre>
+      {live && (
+        <div className="h-0.5 overflow-hidden bg-muted">
+          <span
+            className={`activity-bar block h-full w-1/3 ${waiting ? "bg-warning" : "bg-primary"}`}
+          />
+        </div>
+      )}
+      <pre className="px-2 py-1 text-muted-foreground">
+        {shown ? (
+          shown.map((line, index) => (
+            <span key={index} className="block truncate">
+              {line}
+            </span>
+          ))
+        ) : (
+          <span className="block truncate italic">
+            {STARTING[task.runState] ?? "Waiting for output…"}
+          </span>
+        )}
+      </pre>
+      {live && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <p
+                className={`h-5 truncate border-t border-border px-2 leading-5 ${
+                  waiting ? "text-warning" : "text-primary"
+                }`}
+              >
+                {label}
+              </p>
+            }
+          />
+          <TooltipContent>{label}</TooltipContent>
+        </Tooltip>
+      )}
+    </div>
   );
 }
 
@@ -199,8 +220,7 @@ export function TaskCardBody({
       {task.body && (
         <p className="mt-1 line-clamp-2 text-xs text-muted-foreground wrap-anywhere">{task.body}</p>
       )}
-      <Activity task={task} status={status} />
-      <MiniTerminal lines={recent} />
+      <MiniTerminal task={task} status={status} lines={recent} />
       {onOpenFile && <AttachmentStrip files={files} onOpen={onOpenFile} onRemove={onRemoveFile} />}
       {onAction && <Controls task={task} fileCount={files.length} onAction={onAction} />}
       {task.githubNumber !== null && (

@@ -8,7 +8,7 @@ use crate::models::{Task, TaskRun};
 
 /// Takes a card out of the queue and into its column's running lane, recording
 /// the run. Claiming is a transaction so two runners can't take the same card.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn claim_task(
     app: AppHandle,
     db: State<Db>,
@@ -65,7 +65,7 @@ pub fn claim(
 
 /// The exit code decides where the card lands — success and failure targets come
 /// from the column the run was claimed from, not from wherever the card sits now.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn finish_run(
     app: AppHandle,
     db: State<Db>,
@@ -131,7 +131,7 @@ pub fn finish(
 /// back to idle where it already sits and can simply be claimed again. Routing
 /// it to the failure column would say the work failed, which it did not — it
 /// was never allowed to finish.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cancel_run(app: AppHandle, db: State<Db>, task_id: String) -> Result<Task> {
     let task = db.tx(|tx| {
         let ts = now();
@@ -156,7 +156,7 @@ pub fn cancel_run(app: AppHandle, db: State<Db>, task_id: String) -> Result<Task
 /// Sessions live in the window; a reload loses them while the pty keeps going.
 /// The frontend kills those ptys and then calls this, so a run never stays open
 /// with nothing able to finish it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reconcile_runs(app: AppHandle, db: State<Db>) -> Result<usize> {
     let projects = db.with(|conn| {
         let mut stmt = conn.prepare(
@@ -194,7 +194,7 @@ pub fn reconcile(conn: &Connection) -> Result<usize> {
     Ok(closed)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_runs(db: State<Db>, task_id: String) -> Result<Vec<TaskRun>> {
     db.with(|conn| {
         let sql = format!(

@@ -1,4 +1,6 @@
-@import "tailwindcss";
+/* Scoped to src/: automatic detection walked src-tauri/target (tens of GB of
+   Rust build output) and pushed `next build` past 28 GB until it was killed. */
+@import "tailwindcss" source("../");
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
@@ -246,10 +248,17 @@
   .markdown-body h3 {
     font-size: 1.1em;
   }
+  /* Text colour with a tinted underline: the accent alone was hard to read on
+     both themes, and a link still needs to look like one. */
   .markdown-body a {
-    color: var(--brand);
+    color: var(--foreground);
     text-decoration: underline;
+    text-decoration-color: color-mix(in oklch, var(--brand) 70%, transparent);
+    text-decoration-thickness: 1.5px;
     text-underline-offset: 2px;
+  }
+  .markdown-body a:hover {
+    text-decoration-color: var(--foreground);
   }
   .markdown-body :is(ul, ol) {
     padding-left: 1.5em;

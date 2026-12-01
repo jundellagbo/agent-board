@@ -116,32 +116,32 @@ pub fn delete(root: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_plans(app: AppHandle) -> Result<Vec<PlanFile>> {
     list(&root(&app)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_plan(app: AppHandle, name: String, contents: Option<String>) -> Result<PlanFile> {
     create(&root(&app)?, &name, contents.as_deref().unwrap_or(""))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_plan(app: AppHandle, name: String) -> Result<String> {
     read(&root(&app)?, &name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn write_plan(app: AppHandle, name: String, contents: String) -> Result<PlanFile> {
     write(&root(&app)?, &name, &contents)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_plan(app: AppHandle, from: String, to: String) -> Result<PlanFile> {
     rename(&root(&app)?, &from, &to)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_plan(app: AppHandle, name: String) -> Result<()> {
     delete(&root(&app)?, &name)
 }

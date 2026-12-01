@@ -37,7 +37,7 @@ pub fn available(on_path: impl Fn(&str) -> bool) -> Vec<SystemTerminal> {
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_terminals() -> Vec<SystemTerminal> {
     if cfg!(target_os = "macos") {
         // Terminal.app is always there; it is driven through osascript.
@@ -127,7 +127,7 @@ fn finish(emulator: &str, mut args: Vec<String>, run: Option<String>) -> Vec<Str
     args
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_system_terminal(cwd: String, run: Option<String>) -> Result<String> {
     let directory = PathBuf::from(&cwd);
     if !directory.exists() {

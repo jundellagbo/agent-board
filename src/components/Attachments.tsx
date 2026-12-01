@@ -3,8 +3,13 @@
 import { CameraIcon, FileTextIcon, PaperclipIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
 import { Button, Modal } from "./ui";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 import { pastedName, preview, useAttachments } from "@/lib/attachments";
+import { tmp as tmpApi } from "@/lib/ipc";
 import type { TmpFile } from "@/lib/types";
 
 /**
@@ -229,7 +234,80 @@ function size(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** One file, big enough to actually look at. */
+function isText(file: TmpFile): boolean {
+  return file.mime.startsWith("text/") || file.mime === "application/json";
+}
+
+/** A text file's contents, read only while it is being previewed. */
+function useText(file: TmpFile): string | null {
+  const [text, setText] = useState<string | null>(null);
+  const key = isText(file) ? `${file.path}:${file.modifiedAt}` : "";
+
+  useEffect(() => {
+    setText(null);
+    if (!key) return;
+
+    let wanted = true;
+    void tmpApi
+      .read(file.path)
+      .then((base64) => {
+        const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+        if (wanted) setText(new TextDecoder().decode(bytes));
+      })
+      .catch(() => undefined);
+    return () => {
+      wanted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  return text;
+}
+
+function PreviewBody({ file }: { file: TmpFile }) {
+  const image = useImage(file);
+  const text = useText(file);
+
+  if (image) {
+    return (
+      <div className="flex size-full items-center justify-center p-4">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={image} alt={file.name} className="max-h-full max-w-full object-contain" />
+      </div>
+    );
+  }
+  if (text !== null && file.mime === "text/markdown") {
+    return (
+      <article className="markdown-body mx-auto max-w-4xl px-8 py-6">
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          components={{
+            a: ({ href, children }) => (
+              <a href={href} target="_blank" rel="noreferrer">
+                {children}
+              </a>
+            ),
+          }}
+        >
+          {text}
+        </ReactMarkdown>
+      </article>
+    );
+  }
+  if (text !== null) {
+    return <pre className="p-4 font-mono text-xs whitespace-pre-wrap">{text}</pre>;
+  }
+  return (
+    <div className="flex size-full items-center justify-center">
+      <span className="flex items-center gap-2 text-sm text-muted-foreground">
+        {isText(file) ? <FileTextIcon className="size-4" /> : <PaperclipIcon className="size-4" />}
+        {isText(file) ? "Loading…" : "Nothing to show here — open it in the file manager."}
+      </span>
+    </div>
+  );
+}
+
+/** One file, filling the window so a screenshot can actually be read. */
 export function AttachmentPreview({
   file,
   onClose,
@@ -241,25 +319,15 @@ export function AttachmentPreview({
   onRemove?: () => void;
   onReveal?: () => void;
 }) {
-  const image = useImage(file);
-
   return (
-    <Modal title={file.name} onClose={onClose} width="sm:max-w-2xl">
-      <div className="space-y-3">
-        <div className="flex min-h-40 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted p-2">
-          {image ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={image} alt={file.name} className="max-h-[60vh] object-contain" />
-          ) : (
-            <span className="flex items-center gap-2 text-sm text-muted-foreground">
-              {file.mime.startsWith("text/") ? (
-                <FileTextIcon className="size-4" />
-              ) : (
-                <PaperclipIcon className="size-4" />
-              )}
-              Nothing to show here — open it in the file manager.
-            </span>
-          )}
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col rounded-none sm:max-w-none">
+        <DialogHeader>
+          <DialogTitle className="pr-8 wrap-anywhere">{file.name}</DialogTitle>
+        </DialogHeader>
+
+        <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-muted">
+          <PreviewBody file={file} />
         </div>
 
         <div className="flex items-center justify-between gap-2">
@@ -286,8 +354,8 @@ export function AttachmentPreview({
             )}
           </div>
         </div>
-      </div>
-    </Modal>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -20,13 +20,13 @@ const BUILT_INS: &[(&str, &str, Option<&str>, bool)] = &[
     (
         "Claude Code",
         "claude --permission-mode auto --model {model} --add-dir {tmp} {prompt}",
-        Some("claude-opus-5"),
+        Some("opus"),
         true,
     ),
     (
         "Claude Code (print)",
         "claude -p --permission-mode auto --model {model} --add-dir {tmp} {prompt}",
-        Some("claude-opus-5"),
+        Some("opus"),
         false,
     ),
     ("Codex", "codex {prompt}", None, false),
@@ -50,7 +50,7 @@ pub fn seed_built_ins(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_agents(db: State<Db>) -> Result<Vec<Agent>> {
     db.with(|conn| {
         let sql = format!(
@@ -73,7 +73,7 @@ pub struct AgentPatch {
     pub is_default: Option<bool>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_agent(db: State<Db>, id: Option<String>, patch: AgentPatch) -> Result<Agent> {
     db.tx(|tx| {
         let id = match id {
@@ -132,7 +132,7 @@ pub fn save_agent(db: State<Db>, id: Option<String>, patch: AgentPatch) -> Resul
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_agent(db: State<Db>, id: String) -> Result<()> {
     db.tx(|tx| {
         let agent = get(tx, &id)?;
