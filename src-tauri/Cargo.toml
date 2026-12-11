@@ -1,6 +1,6 @@
 [package]
 name = "agent-board"
-version = "0.4.0"
+version = "0.5.0"
 description = "Desktop Kanban board that runs coding agents"
 authors = ["Agent Board"]
 license = ""
