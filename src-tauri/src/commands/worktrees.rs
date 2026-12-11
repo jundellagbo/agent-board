@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use rusqlite::params;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::commands::{projects, tasks};
 use crate::db::{now, Db};
@@ -11,7 +11,7 @@ use crate::models::Task;
 
 /// Worktrees live under the app's data dir, keyed by project, so a repo never
 /// gains untracked directories and everything is removable in one place.
-fn worktree_root(app: &AppHandle, project_id: &str) -> Result<PathBuf> {
+fn worktree_root<R: Runtime>(app: &AppHandle<R>, project_id: &str) -> Result<PathBuf> {
     Ok(app.path().app_data_dir()?.join("worktrees").join(project_id))
 }
 
@@ -19,7 +19,7 @@ fn worktree_root(app: &AppHandle, project_id: &str) -> Result<PathBuf> {
 /// `None` only when the project is not a git repository — that is the
 /// "skippable for non-git tasks" path, not an error. A card that wants no
 /// worktree still comes back, on its branch in the project directory.
-pub fn ensure(app: &AppHandle, db: &Db, task_id: &str) -> Result<Option<Task>> {
+pub fn ensure<R: Runtime>(app: &AppHandle<R>, db: &Db, task_id: &str) -> Result<Option<Task>> {
     let (task, project) = db.with(|conn| {
         let task = tasks::get(conn, task_id)?;
         let project = projects::get(conn, &task.project_id)?;
@@ -32,6 +32,16 @@ pub fn ensure(app: &AppHandle, db: &Db, task_id: &str) -> Result<Option<Task>> {
     let repo = Path::new(&project.path);
     if !git::is_repo(repo) {
         return Ok(None);
+    }
+
+    // A card that asks for neither a branch nor a checkout runs on whatever the
+    // project has checked out: inventing a branch for it is a side effect nobody
+    // chose. Only a worktree needs a branch of its own, since git will not check
+    // one branch out twice. Its branch stays unset, so a later run does not
+    // switch back to wherever the project happened to be the first time.
+    let wants_worktree = task.use_worktree && project.use_worktrees;
+    if task.branch.is_none() && !wants_worktree {
+        return Ok(Some(task));
     }
 
     // A branch the card names is checked out as given; one we invent has to be
@@ -67,7 +77,7 @@ pub fn ensure(app: &AppHandle, db: &Db, task_id: &str) -> Result<Option<Task>> {
     // and still have one card that runs in the project directory. That card
     // still gets its branch — an agent left on whatever happened to be checked
     // out is how work lands on the wrong one.
-    if !task.use_worktree || !project.use_worktrees {
+    if !wants_worktree {
         git::checkout(repo, &branch)?;
         db.with(|conn| {
             conn.execute(
@@ -175,4 +185,74 @@ pub fn remove_project_worktree(db: State<Db>, project_id: String, path: String) 
         )?;
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git(repo: &Path, args: &[&str]) -> String {
+        let output = crate::platform::command("git").args(args).current_dir(repo).output().unwrap();
+        assert!(output.status.success(), "git {args:?} failed");
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    fn card(db: &Db, repo: &Path, id: &str, branch: Option<&str>) {
+        db.with(|conn| {
+            conn.execute("INSERT OR IGNORE INTO organizations (id, name) VALUES ('o', 'o')", [])?;
+            conn.execute(
+                "INSERT OR IGNORE INTO projects (id, org_id, name, path, is_git, use_worktrees,
+                                                 created_at, updated_at)
+                 VALUES ('p', 'o', 'p', ?1, 1, 1, ?2, ?2)",
+                params![repo.to_string_lossy(), now()],
+            )?;
+            conn.execute(
+                "INSERT OR IGNORE INTO board_groups (id, project_id, name, board_type)
+                 VALUES ('g', 'p', 'Todo', 'todo')",
+                [],
+            )?;
+            conn.execute(
+                "INSERT INTO tasks (id, project_id, group_id, title, branch, use_worktree,
+                                    created_at, updated_at)
+                 VALUES (?1, 'p', 'g', 'Fix the thing', ?2, 0, ?3, ?3)",
+                params![id, branch, now()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn a_card_that_asks_for_no_branch_stays_on_the_current_one() {
+        let root = std::env::temp_dir().join(format!("agent-board-stay-{}", std::process::id()));
+        let repo = root.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        for args in [
+            vec!["init", "--initial-branch=main"],
+            vec!["config", "user.email", "test@example.com"],
+            vec!["config", "user.name", "Test"],
+            vec!["commit", "--allow-empty", "-m", "root"],
+            vec!["checkout", "-b", "feature"],
+        ] {
+            git(&repo, &args);
+        }
+
+        let app = tauri::test::mock_app();
+        let db = Db::open_in_memory().unwrap();
+        card(&db, &repo, "stay", None);
+        card(&db, &repo, "named", Some("main"));
+
+        let task = ensure(app.handle(), &db, "stay").unwrap().unwrap();
+        assert_eq!(task.branch, None, "no branch is recorded, so a rerun never switches");
+        assert_eq!(task.worktree_path, None);
+        assert_eq!(git(&repo, &["rev-parse", "--abbrev-ref", "HEAD"]), "feature");
+        assert_eq!(git(&repo, &["branch", "--format=%(refname:short)"]), "feature\nmain");
+
+        // Naming a branch is still how a card asks to switch.
+        let task = ensure(app.handle(), &db, "named").unwrap().unwrap();
+        assert_eq!(task.branch.as_deref(), Some("main"));
+        assert_eq!(git(&repo, &["rev-parse", "--abbrev-ref", "HEAD"]), "main");
+
+        std::fs::remove_dir_all(&root).ok();
+    }
 }

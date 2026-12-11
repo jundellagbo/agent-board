@@ -17,7 +17,7 @@ import {
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import { GitBranchIcon, XIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AttachmentPreview, CardFilesDialog } from "./Attachments";
 import { Column, columnDragId, groupIdFromDrag } from "./Column";
@@ -110,18 +110,6 @@ export function Board({
     for (const file of tmpFiles) (byCard[file.cardId] ??= []).push(file);
     return byCard;
   }, [tmpFiles]);
-  // One subscription for the whole board rather than one per card.
-  const sessions = useSyncExternalStore(terminals.subscribe, terminals.list, terminals.empty);
-  const statuses = Object.fromEntries(
-    sessions.flatMap((session) =>
-      session.taskId && session.status ? [[session.taskId, session.status]] : [],
-    ),
-  );
-  const recents = Object.fromEntries(
-    sessions.flatMap((session) =>
-      session.taskId && session.recent.length > 0 ? [[session.taskId, session.recent]] : [],
-    ),
-  );
   const autoRun = project.autoRun;
 
   const sensors = useSensors(
@@ -378,8 +366,6 @@ export function Board({
                 onOpen={(task, column) => onOpenTask(task, column, groups)}
                 onEdit={setEditing}
                 onAction={(task, action) => void control(task, action)}
-                statuses={statuses}
-                recents={recents}
                 files={filesByCard}
                 onOpenFile={setPreviewing}
                 onRemoveFile={(file) => void removeFile(file.path)}

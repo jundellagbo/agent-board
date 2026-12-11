@@ -249,6 +249,25 @@ export const settings = {
   clear: (key: string) => call<void>("clear_setting", { key }),
 };
 
+export type GraphicsMode = "auto" | "gpu" | "cpu";
+
+export interface GraphicsStatus {
+  /** The setting as it stood at launch. */
+  mode: GraphicsMode;
+  /** Whether this launch draws with the GPU. */
+  gpu: boolean;
+  /** False where the webview cannot be switched (macOS). */
+  supported: boolean;
+  /** Why Automatic chose the CPU, when it did. */
+  reason: string | null;
+}
+
+export const GRAPHICS_KEY = "graphics";
+
+export const graphics = {
+  status: () => call<GraphicsStatus>("graphics_status"),
+};
+
 export const mcp = {
   catalog: (projectId?: string | null) =>
     call<CatalogItem[]>("mcp_catalog", { projectId: projectId ?? null }),

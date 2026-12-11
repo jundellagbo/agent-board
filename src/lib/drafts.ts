@@ -5,6 +5,8 @@ export interface Draft {
   /** An existing branch the card was pointed at, or a name typed for a new one. */
   branch: string;
   newBranch: string;
+  /** Off means the card runs on whatever branch the project has checked out. */
+  switchBranch: boolean;
   useWorktree: boolean;
 }
 
@@ -30,6 +32,7 @@ export function readDraft(groupId: string): Draft | null {
       model: draft.model ?? "",
       branch: draft.branch ?? "",
       newBranch: draft.newBranch ?? "",
+      switchBranch: draft.switchBranch ?? false,
       useWorktree: draft.useWorktree ?? false,
     };
   } catch {

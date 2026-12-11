@@ -112,6 +112,19 @@ export function find(taskId: string): Session | undefined {
   return list().find((session) => session.taskId === taskId);
 }
 
+/** A card's status line, as a primitive so a card subscribed to it re-renders
+ *  only when its own agent's status changes. */
+export function statusOf(taskId: string): string | undefined {
+  return find(taskId)?.status ?? undefined;
+}
+
+/** A card's recent lines. The array is replaced only when the lines change, so
+ *  its identity is a safe snapshot for `useSyncExternalStore`. */
+export function recentOf(taskId: string): string[] | undefined {
+  const recent = find(taskId)?.recent;
+  return recent && recent.length > 0 ? recent : undefined;
+}
+
 /** Slightly under the interface size: a monospace face reads larger at the
  *  same nominal size, and the terminal is the densest thing on screen. Never
  *  below 13px, where antialiasing starts costing more than the density gains. */

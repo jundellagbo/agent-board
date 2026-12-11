@@ -33,6 +33,7 @@ test("a draft survives being written and read back", () => {
     model: "",
     branch: "main",
     newBranch: "",
+    switchBranch: true,
     useWorktree: true,
   });
 
@@ -42,6 +43,7 @@ test("a draft survives being written and read back", () => {
     model: "",
     branch: "main",
     newBranch: "",
+    switchBranch: true,
     useWorktree: true,
   });
   assert.equal(readDraft("other"), null, "drafts belong to their own column");
@@ -60,6 +62,7 @@ test("an empty draft is no draft", () => {
     model: "",
     branch: "",
     newBranch: "",
+    switchBranch: true,
     useWorktree: true,
   });
   assert.equal(readDraft("todo"), null, "an empty composer must not reopen itself");
@@ -79,10 +82,18 @@ test("storage that refuses to work is survivable", () => {
       model: "",
       branch: "",
       newBranch: "",
+      switchBranch: false,
       useWorktree: true,
     }),
   );
   assert.doesNotThrow(() => clearDraft("todo"));
+});
+
+// Drafts written before the switch existed must not reopen with a branch change
+// nobody asked for.
+test("an older draft stays on the current branch", () => {
+  withStorage(new Map([["agent-board.draft.todo", JSON.stringify({ title: "old" })]]));
+  assert.equal(readDraft("todo")?.switchBranch, false);
 });
 
 test("unreadable stored text is ignored, not thrown", () => {

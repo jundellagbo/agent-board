@@ -136,6 +136,7 @@
     list_terminals: () => [{ command: "gnome-terminal", name: "GNOME Terminal" }],
     list_editors: () => [{ command: "code", name: "VS Code" }],
     browser_mcp_config: () => null,
+    graphics_status: () => ({ mode: "auto", gpu: true, supported: true, reason: null }),
     pty_sessions: () => [],
     pty_shared: () => false,
     pty_spawn: ({ options }) => {

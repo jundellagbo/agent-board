@@ -14,7 +14,10 @@ use crate::error::{Error, Result};
 pub const OUTPUT_EVENT: &str = "pty://output";
 pub const EXIT_EVENT: &str = "pty://exit";
 
-const FRAME: Duration = Duration::from_millis(16);
+// Each event is a script evaluation in the webview, which is costly under
+// WebKitGTK; at one per display frame, several busy agents together starved the
+// UI thread. Two frames still keeps typing feeling immediate.
+const FRAME: Duration = Duration::from_millis(33);
 const FRAME_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

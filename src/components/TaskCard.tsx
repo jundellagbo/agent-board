@@ -2,6 +2,7 @@
 
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { useSyncExternalStore } from "react";
 
 import {
   CircleStopIcon,
@@ -25,7 +26,10 @@ import {
   ContextMenuTrigger,
 } from "./ui/context-menu";
 import { Badge } from "./ui/badge";
+import * as terminals from "@/lib/terminals";
 import type { RunState, Task, TmpFile } from "@/lib/types";
+
+const noSession = () => undefined;
 
 export type CardAction =
   "interrupt" | "continue" | "block" | "drop" | "remote" | "remove" | "edit" | "open" | "files";
@@ -128,7 +132,20 @@ const STARTING: Partial<Record<RunState, string>> = {
  * has a fixed height and truncates, so a status changing every second never
  * moves the cards underneath.
  */
-function MiniTerminal({ task, status, lines }: { task: Task; status?: string; lines?: string[] }) {
+function MiniTerminal({ task }: { task: Task }) {
+  // Subscribed here rather than passed down: an agent's status changes every
+  // second, and threading it through the board re-rendered every column and
+  // card on each tick, which froze the window with several agents running.
+  const status = useSyncExternalStore(
+    terminals.subscribe,
+    () => terminals.statusOf(task.id),
+    noSession,
+  );
+  const lines = useSyncExternalStore(
+    terminals.subscribe,
+    () => terminals.recentOf(task.id),
+    noSession,
+  );
   const live = LIVE.includes(task.runState);
   const shown = lines && lines.length > 0 ? lines : null;
   if (!live && !shown) return null;
@@ -184,8 +201,6 @@ export function TaskCardBody({
   task,
   dragging,
   onAction,
-  status,
-  recent,
   files = [],
   onOpenFile,
   onRemoveFile,
@@ -193,8 +208,6 @@ export function TaskCardBody({
   task: Task;
   dragging?: boolean;
   onAction?: (action: CardAction) => void;
-  status?: string;
-  recent?: string[];
   /** What this card was given and what its agent handed back. */
   files?: TmpFile[];
   onOpenFile?: (file: TmpFile) => void;
@@ -220,7 +233,7 @@ export function TaskCardBody({
       {task.body && (
         <p className="mt-1 line-clamp-2 text-xs text-muted-foreground wrap-anywhere">{task.body}</p>
       )}
-      <MiniTerminal task={task} status={status} lines={recent} />
+      <MiniTerminal task={task} />
       {onOpenFile && <AttachmentStrip files={files} onOpen={onOpenFile} onRemove={onRemoveFile} />}
       {onAction && <Controls task={task} fileCount={files.length} onAction={onAction} />}
       {task.githubNumber !== null && (
@@ -250,8 +263,6 @@ export function TaskCard({
   task,
   onOpen,
   onAction,
-  status,
-  recent,
   files,
   onOpenFile,
   onRemoveFile,
@@ -260,8 +271,6 @@ export function TaskCard({
   task: Task;
   onOpen: (task: Task) => void;
   onAction: (task: Task, action: CardAction) => void;
-  status?: string;
-  recent?: string[];
   files?: TmpFile[];
   onOpenFile: (file: TmpFile) => void;
   onRemoveFile: (file: TmpFile) => void;
@@ -272,7 +281,6 @@ export function TaskCard({
     id: task.id,
     data: { groupId: task.groupId },
   });
-
   return (
     <li
       ref={setNodeRef}
@@ -296,8 +304,6 @@ export function TaskCard({
               <TaskCardBody
                 task={task}
                 onAction={(action) => onAction(task, action)}
-                status={status}
-                recent={recent}
                 files={files}
                 onOpenFile={onOpenFile}
                 onRemoveFile={onRemoveFile}

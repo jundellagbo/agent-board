@@ -1,8 +1,17 @@
 "use client";
 
+import { useEffect, useState } from "react";
+
 import { Combobox } from "./Combobox";
 import { Slider } from "./ui/slider";
 import { Field } from "./ui";
+import {
+  GRAPHICS_KEY,
+  graphics as graphicsApi,
+  settings as settingsApi,
+  type GraphicsMode,
+  type GraphicsStatus,
+} from "@/lib/ipc";
 import { useStore } from "@/lib/store";
 import { ACCENTS, CODE_FONTS, UI_FONTS, type ThemeMode } from "@/lib/theme";
 
@@ -11,6 +20,57 @@ const MODES: { value: ThemeMode; label: string }[] = [
   { value: "light", label: "Light" },
   { value: "system", label: "Match system" },
 ];
+
+const GRAPHICS: { value: GraphicsMode; label: string; hint: string }[] = [
+  { value: "auto", label: "Automatic", hint: "GPU unless known to crash" },
+  { value: "gpu", label: "GPU", hint: "always" },
+  { value: "cpu", label: "CPU", hint: "for a GPU that misbehaves" },
+];
+
+/** The webview reads this once at launch, so a change waits for a restart. */
+function GraphicsSetting() {
+  const [status, setStatus] = useState<GraphicsStatus | null>(null);
+  const [mode, setMode] = useState<GraphicsMode>("auto");
+
+  useEffect(() => {
+    void graphicsApi
+      .status()
+      .then((current) => {
+        setStatus(current);
+        setMode(current.mode);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  if (!status) return null;
+  if (!status.supported) {
+    return (
+      <Field label="Graphics">
+        <p className="text-xs text-muted-foreground">Chosen by the system on this platform.</p>
+      </Field>
+    );
+  }
+
+  const now = status.gpu
+    ? "Drawing with the GPU."
+    : `Drawing on the CPU${status.reason ? ` — ${status.reason}` : ""}.`;
+  return (
+    <Field
+      label="Graphics"
+      hint={mode === status.mode ? now : `${now} Restart Agent Board to apply.`}
+    >
+      <Combobox
+        value={mode}
+        onChange={(next) => {
+          setMode(next as GraphicsMode);
+          void settingsApi.set(GRAPHICS_KEY, next).catch(() => undefined);
+        }}
+        options={GRAPHICS}
+        searchPlaceholder="Find a mode…"
+      />
+    </Field>
+  );
+}
 
 export function ThemeSettings() {
   const { theme, setTheme } = useStore();
@@ -93,6 +153,8 @@ export function ThemeSettings() {
             className="w-full py-1.5"
           />
         </Field>
+
+        <GraphicsSetting />
       </div>
     </section>
   );

@@ -5,6 +5,7 @@ mod commands;
 mod db;
 mod error;
 mod git;
+mod graphics;
 mod github;
 mod indexer;
 mod models;
@@ -19,6 +20,8 @@ use db::Db;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    graphics::apply_at_startup(&context.config().identifier);
     // Before anything spawns a CLI: a GUI launch would otherwise miss them.
     platform::inherit_login_path();
     tauri::Builder::default()
@@ -76,6 +79,7 @@ pub fn run() {
             commands::settings::get_settings,
             commands::settings::set_setting,
             commands::settings::clear_setting,
+            graphics::graphics_status,
             commands::tasks::list_tasks,
             commands::tasks::create_task,
             commands::tasks::resolve_github,
@@ -162,6 +166,6 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }

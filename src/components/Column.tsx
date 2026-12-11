@@ -40,8 +40,6 @@ export function Column({
   onOpen,
   onEdit,
   onAction,
-  statuses,
-  recents,
   files,
   onOpenFile,
   onRemoveFile,
@@ -52,8 +50,6 @@ export function Column({
   onOpen: (task: Task, group: ColumnData["group"]) => void;
   onEdit: (group: ColumnData["group"]) => void;
   onAction: (task: Task, action: CardAction) => void;
-  statuses: Record<string, string>;
-  recents: Record<string, string[]>;
   /** Every card's tmp files, keyed by card — read once for the whole board. */
   files: Record<string, TmpFile[]>;
   onOpenFile: (file: TmpFile) => void;
@@ -92,10 +88,13 @@ export function Column({
   // pinned to today's default the moment it is created.
   const [agentId, setAgentId] = useState("");
   const [model, setModel] = useState("");
-  // Empty means a new branch, named after the card once it runs. A card only
-  // needs a branch of its own when the project is a repo, so the choice is only
-  // offered when there is something to choose between.
-  // A board narrowed to one worktree adds its cards on that worktree's branch.
+  // Off unless asked for: a card runs on whatever the project has checked out,
+  // and a branch nobody chose is clutter at best and lost work at worst. A
+  // board narrowed to one worktree still adds its cards on that worktree's
+  // branch, which is the branch already in front of you.
+  const [switchBranch, setSwitchBranch] = useState(false);
+  // Empty means a new branch, named after the card when it runs in a worktree.
+  // The choice is only offered when the project is a repo.
   const [branch, setBranch] = useState(scope ?? "");
   const [newBranch, setNewBranch] = useState("");
   const [branches, setBranches] = useState<string[]>([]);
@@ -126,14 +125,24 @@ export function Column({
     setModel(draft.model);
     setBranch(draft.branch);
     setNewBranch(draft.newBranch);
+    setSwitchBranch(draft.switchBranch);
     setUseWorktree(draft.useWorktree);
     setComposing(true);
   }, [group.id]);
 
   // Kept as it is typed, so switching project or view does not discard it.
   useEffect(() => {
-    if (composing) writeDraft(group.id, { title, agentId, model, branch, newBranch, useWorktree });
-  }, [composing, group.id, title, agentId, model, branch, newBranch, useWorktree]);
+    if (composing)
+      writeDraft(group.id, {
+        title,
+        agentId,
+        model,
+        branch,
+        newBranch,
+        switchBranch,
+        useWorktree,
+      });
+  }, [composing, group.id, title, agentId, model, branch, newBranch, switchBranch, useWorktree]);
   // A command belongs to the piece of work, not to the column it starts in.
   const [commands, setCommands] = useState<SlashCommand[]>([]);
 
@@ -161,6 +170,7 @@ export function Column({
     setBranch(scope ?? "");
     setNewBranch("");
     setUseWorktree(false);
+    setSwitchBranch(false);
     setComposing(false);
     // Abandoning the card abandons what was attached to it: those files are
     // filed under an id no card will ever have.
@@ -171,8 +181,12 @@ export function Column({
     clearDraft(group.id);
   }
 
+  // Without a worktree an unnamed new branch would quietly mean "stay put", so
+  // the name is asked for instead of being made up.
+  const needsBranchName = switchBranch && branch === "" && !useWorktree && newBranch.trim() === "";
+
   async function submit() {
-    if (title.trim() === "" || resolving) return;
+    if (title.trim() === "" || resolving || needsBranchName) return;
     setResolving(true);
     const patch = await cardFromInput(title);
     setResolving(false);
@@ -183,8 +197,10 @@ export function Column({
         ...patch,
         agentId: agentId || null,
         model: model || null,
-        branch: branch || newBranch.trim() || patch.branch || null,
-        useWorktree,
+        branch: switchBranch
+          ? branch || newBranch.trim() || patch.branch || null
+          : scope || patch.branch || null,
+        useWorktree: switchBranch && useWorktree,
       },
       group.id,
       draftId,
@@ -265,8 +281,6 @@ export function Column({
                 task={task}
                 onOpen={(picked) => onOpen(picked, group)}
                 onAction={onAction}
-                status={statuses[task.id]}
-                recent={recents[task.id]}
                 files={files[task.id]}
                 onOpenFile={onOpenFile}
                 onRemoveFile={onRemoveFile}
@@ -385,28 +399,47 @@ export function Column({
               <div className="space-y-1.5">
                 <CheckField
                   compact
-                  label="Own worktree"
-                  checked={useWorktree}
-                  hint="its own checkout"
-                  onChange={setUseWorktree}
+                  label="Switch branch"
+                  checked={switchBranch}
+                  hint={switchBranch ? undefined : "runs on the current branch"}
+                  onChange={setSwitchBranch}
                 />
-                <Combobox
-                  value={branch}
-                  onChange={setBranch}
-                  options={[
-                    { value: "", label: "New branch", hint: "named after the card" },
-                    ...branches.map((name) => ({ value: name, label: name })),
-                  ]}
-                  searchPlaceholder="Find a branch…"
-                  className="h-7 text-xs"
-                />
-                {branch === "" && (
-                  <Input
-                    value={newBranch}
-                    onChange={(event) => setNewBranch(event.target.value)}
-                    placeholder="Branch name — leave empty to name it after the card"
-                    className="h-7 font-mono text-xs"
-                  />
+                {switchBranch && (
+                  <>
+                    <CheckField
+                      compact
+                      label="Own worktree"
+                      checked={useWorktree}
+                      hint="its own checkout"
+                      onChange={setUseWorktree}
+                    />
+                    <Combobox
+                      value={branch}
+                      onChange={setBranch}
+                      options={[
+                        {
+                          value: "",
+                          label: "New branch",
+                          hint: useWorktree ? "named after the card" : "type a name",
+                        },
+                        ...branches.map((name) => ({ value: name, label: name })),
+                      ]}
+                      searchPlaceholder="Find a branch…"
+                      className="h-7 text-xs"
+                    />
+                    {branch === "" && (
+                      <Input
+                        value={newBranch}
+                        onChange={(event) => setNewBranch(event.target.value)}
+                        placeholder={
+                          useWorktree
+                            ? "Branch name — leave empty to name it after the card"
+                            : "Branch name"
+                        }
+                        className="h-7 font-mono text-xs"
+                      />
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -415,7 +448,11 @@ export function Column({
               <Button size="xs" variant="ghost" onClick={() => reset()}>
                 Cancel
               </Button>
-              <Button size="xs" type="submit" disabled={title.trim() === "" || resolving}>
+              <Button
+                size="xs"
+                type="submit"
+                disabled={title.trim() === "" || resolving || needsBranchName}
+              >
                 Add card
               </Button>
             </div>
